@@ -2,6 +2,7 @@ import { parseHostTarget } from "@getpaseo/protocol/host-target";
 import { test, expect } from "vitest";
 import { selectDaemonTarget, describeDaemonTarget } from "./daemon-target.js";
 import {
+  connectToDaemon,
   resolveDaemonCredential,
   resolveClientPaseoHome,
   buildDaemonConnectionCommandError,
@@ -9,6 +10,17 @@ import {
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+
+test("explicit and environment relay targets are rejected by the CLI connection path", async () => {
+  const host = "wss://relay.test/ws?role=client&serverId=srv_saved&v=2";
+  const targets = [selectDaemonTarget({ host }, {}), selectDaemonTarget({}, { PASEO_HOST: host })];
+  for (const target of targets) {
+    await expect(connectToDaemon({ target })).rejects.toMatchObject({
+      code: "invalid_connection",
+      message: expect.stringContaining("Relay connections are not supported"),
+    });
+  }
+});
 
 test("explicit selectors win over both environment selectors", () => {
   const env = { PASEO_HOME: "/tmp/a", PASEO_HOST: "unused:12345" };
@@ -72,6 +84,14 @@ test("malformed endpoint diagnostics never expose the supplied credential", () =
     const diagnostic = buildDaemonConnectionCommandError({ target, error: new Error(message) });
     expect(JSON.stringify(diagnostic)).not.toContain("example-secret");
   }
+});
+
+test("TLS guidance keeps port 80 from the bare endpoint", () => {
+  const result = buildDaemonConnectionCommandError({
+    target: { kind: "endpoint", host: "example.test:80" },
+    error: new Error("Unexpected server response: 400"),
+  });
+  expect(result.details).toContain("wss://example.test:80/ws");
 });
 
 test("CLI selects an explicit password before a matching local credential and never sends the latter remotely", async () => {

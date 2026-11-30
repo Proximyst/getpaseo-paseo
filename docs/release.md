@@ -1,6 +1,6 @@
 # Release
 
-All workspaces share one version and release together. This fork's release inventory is **Linux desktop artifacts and npm packages only**. Browser assets ship with the daemon/web build. Shared dependencies such as `@getpaseo/relay` remain published where required by the client/server dependency graph; this does not publish or enable a relay service.
+The main Paseo workspaces share one version and release together. `@getpaseo/workflows` is versioned independently and is not part of the main npm release. This fork's release inventory is **Linux desktop artifacts and npm packages only**. Browser assets ship with the daemon/web build. Shared dependencies such as `@getpaseo/relay` remain published where required by the client/server dependency graph; this does not publish or enable a relay service.
 
 ## Two steps
 
@@ -21,10 +21,13 @@ Preparation is reversible and runs on the release branch before the user authori
 
 ### Ship
 
-Ship starts only after the user gives go-ahead and Preparation is complete. Desktop release builds use workspace packages from the checked-out tag commit, so they do not wait for npm publication.
+Ship starts only after the user gives go-ahead and Preparation is complete. Publish npm packages before pushing the release tag. Desktop builds still use workspace packages from the checked-out tag commit.
 
-1. Run `npm run release:push` to verify the clean release branch and push `vX.Y.Z` or `vX.Y.Z-beta.N` to `fork`. The tag starts `Desktop Release` and `Release Notes Sync`.
-2. As soon as the tag is pushed, start npm publication (`npm run release:publish` for stable or `npm run release:publish:beta` for beta), open the [reconcile `main`](#reconcile-main) PR, and create the [release heartbeat](#release-completion-and-heartbeat). These steps run independently of one another and of the Linux release build.
+First run `node scripts/push-current-release-tag.mjs --check` to verify the release branch and tag without pushing.
+
+1. Run `npm run release:publish` for stable or `npm run release:publish:beta` for beta. Wait for publication to succeed before pushing the tag.
+2. Run `npm run release:push` to verify the clean release branch and push `vX.Y.Z` or `vX.Y.Z-beta.N` to `fork`. The tag starts `Desktop Release` and `Release Notes Sync`.
+3. As soon as the tag is pushed, open the [reconcile `main`](#reconcile-main) PR and create the [release heartbeat](#release-completion-and-heartbeat) without waiting for the Linux release build.
 
 ### Sync gates
 
@@ -113,14 +116,13 @@ Release from `Proximyst/getpaseo-paseo`, not upstream. Verify that `fork` points
    all workspace versions, updates `package-lock.json`, and creates `chore(release): cut <version>`
    without a tag.
 5. Push the release branch (`git push -u fork HEAD`). Every `release/**` push triggers `CI`
-   and `Desktop Packages` (Linux artifact smoke checks) independently of `main`. Wait for both
-   runs on the release branch commit to pass, then complete the
+   and `Desktop Packages` (Linux artifact smoke checks) in concurrency groups separate from
+   `main`. Wait for both runs on the release branch commit to pass, then complete the
    [pre-release dependency checks](#pre-release-dependency-checks) on that commit. Pushing the
    branch without a tag does not publish.
-6. After go-ahead, follow [Ship](#ship): push the tag with `npm run release:push`, then start npm
-   publication, reconciliation, and the heartbeat without waiting for the Linux desktop build.
-   The release branch is already pushed at `HEAD`, so pushing only the tag does not start a
-   second branch CI run.
+6. After go-ahead, follow [Ship](#ship): publish npm packages, push the tag, then start
+   reconciliation and the heartbeat without waiting for the Linux desktop build. Pushing only
+   the tag does not start a second branch CI run.
 
 When branching from a tag older than the release commands or `release/**` workflow triggers,
 cherry-pick the release-tooling changes to the release branch without changing product code,
@@ -133,7 +135,7 @@ computes that from a prerelease, so run `npm run release:check`, bump with
 `npm version 0.13.4-beta.1 --include-workspace-root --no-git-tag-version && git commit -m "chore(release): cut 0.13.4-beta.1"`,
 push the release branch for `CI` and `Desktop Packages`, and complete the
 [pre-release dependency checks](#pre-release-dependency-checks) before shipping with
-`npm run release:push` and `npm run release:publish:beta` (or `npm run release:ship:beta`).
+`npm run release:ship:beta` (or `npm run release:publish:beta` followed by `npm run release:push`).
 Record the tested beta tag as its source so its soak still counts for the unchanged content.
 
 ## Release inventory
@@ -164,7 +166,7 @@ For a promotion, every item defaults to defer.
 
 Right after the tag push, open a PR into `main` on `Proximyst/getpaseo-paseo` from a fresh
 branch off `fork/main` named `reconcile/vX.Y.Z` or `reconcile/vX.Y.Z-beta.N`. Reconciliation
-reads the tagged commit, so it does not wait for npm publication or the Linux build:
+reads the tagged commit, so it does not wait for the Linux build:
 
 ```bash
 git fetch fork --tags
@@ -178,7 +180,7 @@ hunks from the release base:
 - Copies the tagged `CHANGELOG.md` and `CHANGELOG.zh-CN.md` entries verbatim. A beta or promotion
   entry replaces the series beta entry on `main`. A stable hotfix on an older line is placed below
   any newer entries.
-- Updates every `package.json` version and regenerates `package-lock.json` on top of current `main`
+- Updates release-train `package.json` versions and regenerates `package-lock.json` on top of current `main`
   only when the shipped version is newer than `main`'s version, or repairs an out-of-date
   lockfile when the versions already match.
 - Leaves unshipped work on `main` untouched and makes no claims about unshipped work in the
@@ -243,13 +245,10 @@ npm run release:prep:minor
 git push -u fork HEAD
 # Complete the pre-release dependency checks on this commit.
 
-# 3. After go-ahead and green release-branch checks: push the tag first to start builds.
-npm run release:push
+# 3. After go-ahead and green release-branch checks: publish to npm before pushing the tag.
+npm run release:ship
 
-# 4. Run these in parallel immediately after step 3:
-npm run release:publish
-# Also open the reconcile/vX.Y.Z PR into main and create the release heartbeat.
-# (`npm run release:ship` runs `release:push` before `release:publish` if used standalone.)
+# After the tag push, open the reconcile/vX.Y.Z PR into main and create the release heartbeat.
 ```
 
 `scripts/push-current-release-tag.mjs` requires a clean `release/*` branch, checks that `HEAD`
@@ -279,10 +278,10 @@ npm run version:all:minor
 git push -u fork HEAD        # Trigger CI + Desktop Packages on release/vX.Y.Z
 # Wait for CI and Desktop Packages and complete the pre-release dependency checks.
 # After go-ahead:
-npm run release:push         # Push vX.Y.Z to fork and start the Linux release build
-# In parallel right after release:push:
-npm run release:publish      # Publish to npm (idempotent, with propagation + beta dist-tag sync)
-# Open reconcile/vX.Y.Z PR into main and create the release heartbeat.
+node scripts/push-current-release-tag.mjs --check &&
+  npm run release:publish &&
+  npm run release:push
+# After the tag push, open reconcile/vX.Y.Z PR into main and create the release heartbeat.
 ```
 
 ## Beta flow
@@ -299,19 +298,17 @@ npm run release:prep:beta:next   # Cut X.Y.Z-beta.2, beta.3, ...
 git push -u fork HEAD
 # Complete the pre-release dependency checks on this commit.
 
-# 3. After go-ahead: push the tag first, then run npm publish, reconcile, and heartbeat in parallel:
-npm run release:push
-npm run release:publish:beta
-# If using `npm run release:ship:beta`, start reconciliation and the heartbeat after its tag push.
+# 3. After go-ahead: publish to npm before pushing the tag.
+npm run release:ship:beta
+# After the tag push, start reconciliation and the heartbeat.
 
 # Later, after soak, promote on release/vX.Y.Z:
 npm run release:prep:promote
 git push -u fork HEAD
 # Wait for CI + Desktop Packages and complete the pre-release dependency checks.
 # After go-ahead:
-npm run release:push
-npm run release:publish
-# Open reconcile/vX.Y.Z PR into main and create the release heartbeat in parallel.
+npm run release:ship
+# After the tag push, open reconcile/vX.Y.Z PR into main and create the release heartbeat.
 ```
 
 - Beta tags are published GitHub prereleases like `v0.1.41-beta.1`.
@@ -534,10 +531,9 @@ The GitHub Release body is populated automatically by the `Release Notes Sync` w
 
 **NEVER bump the version to fix a build problem.** New versions are reserved for meaningful product changes (features, fixes, improvements). Build/CI failures are fixed on the current version.
 
-If `release:publish` or `release:publish:beta` fails after the tag push, correct the npm
-authentication, OTP, or local build issue and retry just that publish command on the same
-commit. Do not move or force-push the release tag. The publisher skips package versions
-already visible on npm and continues with the remaining packages.
+If `release:publish` or `release:publish:beta` fails, do not push the tag. Correct the npm
+authentication, OTP, or local build issue and retry publication on the same commit. The
+publisher skips package versions already visible on npm and continues with the remaining packages.
 
 On `workflow_dispatch`, `tag` sets the release metadata, not the source checkout.
 Set `checkout_ref` explicitly to the tag to rebuild the original source, or to an approved
@@ -590,8 +586,8 @@ intentionally unavailable to desktop updater clients.
 - `release:prepare` refreshes workspace `node_modules` links to prevent stale types.
 - `npm run dev:desktop` and `npm run build:desktop` target the Linux Electron desktop package in
   `packages/desktop`.
-- `release:ship` and `release:ship:beta` are convenience commands that run `release:push` before
-  the matching npm publish command. They do not replace the pre-ship checks or approval.
+- `release:ship` and `release:ship:beta` are convenience commands that run the matching npm
+  publish command before `release:push`. They do not replace the pre-ship checks or approval.
 
 ## Changelog format
 
@@ -851,7 +847,7 @@ Every entry covers `previous stable release → release source`: first beta, lat
 - [ ] The diff from the previous stable to the resolved release source is classified as patch or minor, with the target version and rationale approved
 - [ ] `npm run release:prep:beta:patch`, `release:prep:beta:minor`, or `release:prep:beta:next` created the version commit on `release/vX.Y.Z-beta.N` without a tag, and the pushed branch passed `CI` and `Desktop Packages` before shipping (never relying on `main` CI)
 - [ ] Complete the [pre-release dependency checks](#pre-release-dependency-checks) on the release commit
-- [ ] After go-ahead, `npm run release:push` pushed `vX.Y.Z-beta.N` to `fork` without a second branch CI run; npm publication, reconciliation, and the heartbeat started without waiting for the build
+- [ ] After go-ahead, npm publication succeeded before `npm run release:push` pushed `vX.Y.Z-beta.N` to `fork`; reconciliation and the heartbeat started after the tag push without waiting for the build
 - [ ] All seven `@getpaseo/*` packages have the version on `beta`, not `latest`
 - [ ] The GitHub prerelease was published only after `beta-linux.yml` was uploaded, and it has the changelog body and every expected Linux desktop asset
 - [ ] GitHub `Desktop Release` workflow for the `v*-beta.N` tag is green
@@ -871,7 +867,7 @@ Every entry covers `previous stable release → release source`: first beta, lat
 - [ ] Ensure local format, lint, and typecheck pass and the working tree is clean before running `release:prep:*`
 - [ ] `npm run release:prep:patch`, `release:prep:minor`, or `release:prep:promote` created the version commit on `release/vX.Y.Z` without a tag, and the pushed branch passed `CI` and `Desktop Packages` before shipping (never relying on `main` CI)
 - [ ] Complete the [pre-release dependency checks](#pre-release-dependency-checks) on the release commit
-- [ ] After go-ahead, `npm run release:push` pushed `vX.Y.Z` to `fork` without a second branch CI run; npm publication, reconciliation, and the heartbeat started without waiting for the build
+- [ ] After go-ahead, npm publication succeeded before `npm run release:push` pushed `vX.Y.Z` to `fork`; reconciliation and the heartbeat started after the tag push without waiting for the build
 - [ ] All seven `@getpaseo/*` packages have `latest` at the new stable and `beta` at that version unless an active newer beta holds it
 - [ ] The GitHub Release was published only after `latest-linux.yml` was uploaded, and it has the changelog body and every expected Linux desktop asset
 - [ ] GitHub `Desktop Release` workflow for the `v*` tag is green

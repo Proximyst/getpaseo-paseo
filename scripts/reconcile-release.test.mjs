@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -224,7 +224,16 @@ test("reconcileRelease retries version sync and lockfile install when a prior ru
     // before `npm run release:prepare` failed, leaving package-lock.json at 0.17.0-beta.1.
     writeFileSync(
       path.join(dir, "package.json"),
-      `${JSON.stringify({ name: "paseo", version: "0.17.0-beta.2" }, null, 2)}\n`,
+      JSON.stringify({
+        name: "paseo",
+        version: "0.17.0-beta.2",
+        workspaces: ["packages/workflows"],
+      }),
+    );
+    mkdirSync(path.join(dir, "packages/workflows"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "packages/workflows/package.json"),
+      JSON.stringify({ name: "@getpaseo/workflows", version: "0.1.0" }),
     );
     writeFileSync(
       path.join(dir, "package-lock.json"),
@@ -247,7 +256,14 @@ test("reconcileRelease retries version sync and lockfile install when a prior ru
           if (args[1] === "release:prepare") {
             writeFileSync(
               path.join(dir, "package-lock.json"),
-              `${JSON.stringify({ name: "paseo", version: "0.17.0-beta.2", packages: { "": { version: "0.17.0-beta.2" } } }, null, 2)}\n`,
+              JSON.stringify({
+                name: "paseo",
+                version: "0.17.0-beta.2",
+                packages: {
+                  "": { version: "0.17.0-beta.2" },
+                  "packages/workflows": { version: "0.1.0" },
+                },
+              }),
             );
           }
         },
@@ -260,7 +276,7 @@ test("reconcileRelease retries version sync and lockfile install when a prior ru
       ["run", "release:prepare"],
     ]);
 
-    // A third run once package-lock.json matches is a no-op for version/lockfile sync.
+    // A third run is a no-op: the independently versioned workflows workspace matches its manifest.
     ranCommands.length = 0;
     const idempotent = reconcileRelease(
       { tag: "v0.17.0-beta.2", cwd: dir },

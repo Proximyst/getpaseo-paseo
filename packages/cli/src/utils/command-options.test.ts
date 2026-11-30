@@ -1,10 +1,10 @@
 import { Command } from "commander";
 import { describe, expect, it } from "vitest";
-import { createCli } from "../cli.js";
-import { withGlobalOptions } from "./command-options.js";
+import { createCliForArgv } from "../cli.js";
+import { addDaemonHostOption, withGlobalOptions } from "./command-options.js";
 
 async function parseHost(argv: string[]): Promise<string | undefined> {
-  const program = createCli().exitOverride();
+  const program = (await createCliForArgv(argv)).exitOverride();
   let receivedHost: string | undefined;
 
   program.commands
@@ -20,6 +20,12 @@ async function parseHost(argv: string[]): Promise<string | undefined> {
 }
 
 describe("global command options", () => {
+  it("documents TLS WebSocket targets without advertising pairing URLs", () => {
+    const help = addDaemonHostOption(new Command()).helpInformation();
+    expect(help).toContain("wss://host:port.");
+    expect(help).not.toContain("pairing URL");
+  });
+
   it("passes a host declared before the command to its handler", async () => {
     await expect(parseHost(["--host", "global:6767", "ls"])).resolves.toBe("global:6767");
   });

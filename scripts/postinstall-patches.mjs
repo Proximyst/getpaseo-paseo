@@ -63,6 +63,9 @@ const patchedPackages = [
   // each moved cell a fresh transform host. Reanimated re-applies a view's last animated
   // transform to every React commit, so a reused host painted one frame of new order plus old
   // drag translate (upstream computerjazz/react-native-draggable-flatlist#621, open).
+  // NestableScrollContainer is a one-cell FlatList instead of a ScrollView, so nested lists render
+  // only the rows near its viewport. As a ScrollView it made a closed sidebar render every project
+  // on launch. No upstream fix.
   {
     nodeModulesPath: "node_modules/react-native-draggable-flatlist",
     patchPrefix: "react-native-draggable-flatlist+",
@@ -135,9 +138,6 @@ if (!existsSync("patches") || installedPackages.length === 0) {
 
 const patchFiles = readdirSync("patches").filter((file) => file.endsWith(".patch"));
 
-const isWindows = false;
-const cmd = isWindows ? "patch-package.cmd" : "patch-package";
-
 let failed = false;
 for (const [index, { nodeModulesPath, patchPrefix, cwd = "." }] of installedPackages.entries()) {
   const files = patchFiles.filter((file) => file.startsWith(patchPrefix));
@@ -173,12 +173,11 @@ function applyPatches(cwd, files, index) {
 
   let result;
   try {
-    result = spawnSync(cmd, ["--patch-dir", relative(cwd, tempPatchDir), "--error-on-fail"], {
-      cwd,
-      shell: isWindows,
-      stdio: "inherit",
-      windowsHide: true,
-    });
+    result = spawnSync(
+      "patch-package",
+      ["--patch-dir", relative(cwd, tempPatchDir), "--error-on-fail"],
+      { cwd, stdio: "inherit" },
+    );
   } finally {
     rmSync(tempPatchDir, { recursive: true, force: true });
   }

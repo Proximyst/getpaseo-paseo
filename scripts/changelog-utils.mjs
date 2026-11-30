@@ -1,6 +1,4 @@
-// One definition of how CHANGELOG.md is structured. Consumed by the GitHub release
-// notes sync and by the F-Droid changelog sync, which need the same section bodies
-// rendered two different ways.
+// Shared CHANGELOG.md parser for GitHub release notes.
 //
 // The app's What's new sheet and the website parse the same file with their own
 // code. `test-support/changelog-structure.json` holds the cases all three must

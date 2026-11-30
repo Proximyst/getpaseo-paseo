@@ -2,6 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { INDEPENDENT_VERSION_WORKSPACES } from "./release-version-utils.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const rootPackagePath = path.join(rootDir, "package.json");
@@ -30,6 +32,9 @@ const dependencySections = [
 const touched = [];
 
 for (const workspacePath of workspacePaths) {
+  if (INDEPENDENT_VERSION_WORKSPACES.has(workspacePath)) {
+    continue;
+  }
   const packagePath = path.join(rootDir, workspacePath, "package.json");
   if (!existsSync(packagePath)) {
     continue;

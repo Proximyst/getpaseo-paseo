@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { afterEach, expect, test } from "vitest";
 import { WebSocketServer, WebSocket } from "ws";
 import { createHostClient, createHostTransportFactory, HostTransportBudget } from "./index.js";
+import { createLeanHostClient } from "./lean.js";
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).toReversed()) await close();
@@ -88,17 +89,17 @@ test.each([
   ["pipe://\\\\.\\pipe\\paseo", /Windows named pipes are not supported/],
   ["\\\\.\\pipe\\paseo", /Windows named pipes are not supported/],
 ])(
-  "refuses unsupported targets at both public host connector boundaries (%s)",
+  "refuses unsupported targets at all public host connector boundaries (%s)",
   (connection, error) => {
     expect(() => createHostTransportFactory(connection)).toThrow(error);
-    expect(() =>
-      createHostClient(connection, {
-        clientId: "clsk_disabled_transport",
-        // An injected factory must not bypass target policy.
-        transportFactory: () => {
-          throw new Error("Transport should not be constructed");
-        },
-      }),
-    ).toThrow(error);
+    const config = {
+      clientId: "clsk_disabled_transport",
+      // An injected factory must not bypass target policy.
+      transportFactory: () => {
+        throw new Error("Transport should not be constructed");
+      },
+    };
+    expect(() => createHostClient(connection, config)).toThrow(error);
+    expect(() => createLeanHostClient(connection, config)).toThrow(error);
   },
 );

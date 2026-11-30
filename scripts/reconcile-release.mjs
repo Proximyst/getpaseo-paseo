@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseChangelogEntries } from "./changelog-utils.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import {
+  INDEPENDENT_VERSION_WORKSPACES,
   compareReleaseVersions,
   normalizeReleaseTag,
   parseReleaseVersion,
@@ -159,7 +160,12 @@ function lockfileMatchesVersion(cwd, rootPackage, version) {
   }
   const workspaces = Array.isArray(rootPackage.workspaces) ? rootPackage.workspaces : [];
   for (const workspace of workspaces) {
-    if (lockfile.packages?.[workspace] && lockfile.packages[workspace].version !== version) {
+    const lockedWorkspace = lockfile.packages?.[workspace];
+    if (!lockedWorkspace) continue;
+    const expectedVersion = INDEPENDENT_VERSION_WORKSPACES.has(workspace)
+      ? JSON.parse(readFileSync(path.join(cwd, workspace, "package.json"), "utf8")).version
+      : version;
+    if (lockedWorkspace.version !== expectedVersion) {
       return false;
     }
   }

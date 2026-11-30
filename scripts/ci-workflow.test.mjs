@@ -9,6 +9,7 @@ import { PUBLISH_WORKSPACES } from "./publish-release-packages.mjs";
 
 const repoRoot = new URL("../", import.meta.url);
 const ciWorkflowPath = new URL(".github/workflows/ci.yml", repoRoot);
+const desktopPackagesWorkflowPath = new URL(".github/workflows/desktop-packages.yml", repoRoot);
 const filtersPath = new URL(".github/ci-paths.yml", repoRoot);
 const serverTsconfigPath = new URL("packages/server/tsconfig.server.json", repoRoot);
 const desktopPackagePath = new URL("packages/desktop/package.json", repoRoot);
@@ -79,6 +80,20 @@ function filesUnder(relativeDirectory, predicate) {
     .sort();
 }
 
+// Evaluates a workflow's own cancel-in-progress expression for a given trigger.
+function cancelsInProgress(workflowPath, { ref, event = "push", inputs = {} }) {
+  const source = readFileSync(workflowPath, "utf8");
+  const expression = /^concurrency:\n  group: .+\n  cancel-in-progress: \$\{\{ (.+) \}\}$/m.exec(
+    source,
+  );
+  assert.ok(expression, `${workflowPath.pathname} decides cancellation per run`);
+  return runInNewContext(expression[1], {
+    github: { ref, event_name: event },
+    inputs,
+    startsWith: (value, prefix) => value.startsWith(prefix),
+  });
+}
+
 test("gated checks are statically named jobs with real job-level gating", () => {
   const workflowSource = readFileSync(ciWorkflowPath, "utf8");
   const jobs = jobBlocks(workflowSource);
@@ -101,10 +116,7 @@ test("gated checks are statically named jobs with real job-level gating", () => 
 });
 
 test("pull-request checks run for every base branch, including stacked PRs", () => {
-  for (const workflowPath of [
-    ciWorkflowPath,
-    new URL(".github/workflows/desktop-packages.yml", repoRoot),
-  ]) {
+  for (const workflowPath of [ciWorkflowPath, desktopPackagesWorkflowPath]) {
     const trigger = readFileSync(workflowPath, "utf8").split("jobs:", 1)[0];
     const pullRequest = trigger.match(/^  pull_request:\n((?:    .*\n)*)/m);
     assert.ok(pullRequest, `${workflowPath.pathname} runs on pull requests`);
@@ -112,31 +124,41 @@ test("pull-request checks run for every base branch, including stacked PRs", () 
   }
 });
 
-test("change gating allows superseded workflow runs to cancel", () => {
-  const ci = readFileSync(ciWorkflowPath, "utf8");
+test("superseded CI and packaging runs cancel everywhere except main", () => {
   assert.match(
-    ci,
-    /^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\n  cancel-in-progress: true$/m,
-    "a newer push to any ref, main included, cancels the superseded run",
+    readFileSync(ciWorkflowPath, "utf8"),
+    /^concurrency:\n  group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}$/m,
+    "CI groups runs by ref",
   );
-  assert.doesNotMatch(
-    ci,
-    /\$\{\{\s*always\(\)/,
-    "always() keeps jobs alive after concurrency cancellation; use !cancelled() for fail-open gating",
-  );
+  for (const workflowPath of [ciWorkflowPath, desktopPackagesWorkflowPath]) {
+    const cancels = (ref) => cancelsInProgress(workflowPath, { ref });
+    assert.equal(cancels("refs/heads/main"), false, workflowPath.pathname);
+    assert.equal(cancels("refs/pull/1/merge"), true, workflowPath.pathname);
+    assert.equal(cancels("refs/heads/release/1.0"), true, workflowPath.pathname);
+    assert.doesNotMatch(
+      readFileSync(workflowPath, "utf8"),
+      /\$\{\{\s*always\(\)/,
+      "always() keeps jobs alive after concurrency cancellation; use !cancelled() for fail-open gating",
+    );
+  }
 });
 
-test("published npm packages declare and ship the repository license", () => {
+test("main npm releases publish before pushing the tag", () => {
   const rootManifest = JSON.parse(readFileSync(new URL("package.json", repoRoot), "utf8"));
   assert.match(rootManifest.scripts["release:publish"], /scripts\/publish-release-packages\.mjs/);
   assert.match(
     rootManifest.scripts["release:ship"],
-    /^npm run release:push && npm run release:publish$/,
+    /^node scripts\/push-current-release-tag\.mjs --check && npm run release:publish && npm run release:push$/,
   );
   assert.match(
     rootManifest.scripts["release:ship:beta"],
-    /^npm run release:push && npm run release:publish:beta$/,
+    /^node scripts\/push-current-release-tag\.mjs --check && npm run release:publish:beta && npm run release:push$/,
   );
+  assert.ok(!PUBLISH_WORKSPACES.includes("@getpaseo/workflows"));
+});
+
+test("published npm packages declare and ship the repository license", () => {
+  const rootManifest = JSON.parse(readFileSync(new URL("package.json", repoRoot), "utf8"));
   const workspaceArgs = PUBLISH_WORKSPACES.map((workspace) => `--workspace=${workspace}`);
   const packed = JSON.parse(
     execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json", ...workspaceArgs], {
@@ -253,6 +275,7 @@ test("PR routing declares stable behavior ownership", () => {
       "packages/client/**",
       "packages/highlight/**",
       "packages/protocol/**",
+      "packages/workflows/**",
     ],
     browser: [
       "packages/server/src/server/agent/provider-snapshot-manager.ts",
@@ -278,7 +301,7 @@ test("PR routing declares stable behavior ownership", () => {
       "packages/react-native-enriched-markdown/**",
     ],
     relay: ["packages/relay/**"],
-    cli: ["packages/cli/**"],
+    cli: ["packages/cli/**", "packages/server/**", "plugins/**"],
   });
 });
 
@@ -364,13 +387,12 @@ test("CI and desktop packaging verify release branches isolated from main traffi
   const ciTrigger = readFileSync(ciWorkflowPath, "utf8").split("jobs:", 1)[0];
   assert.match(ciTrigger, /push:\s*\n\s+branches: \[main, "release\/\*\*"\]/);
 
-  const source = readFileSync(new URL(".github/workflows/desktop-packages.yml", repoRoot), "utf8");
+  const source = readFileSync(desktopPackagesWorkflowPath, "utf8");
   const trigger = source.split("jobs:", 1)[0];
   assert.match(trigger, /push:\s*\n\s+branches: \[main, "release\/\*\*"\]/);
   assert.match(trigger, /^\s+workflow_dispatch:/m);
   assert.match(trigger, /pull_request:\s*\n\s+paths:/);
   assert.match(trigger, /- "packages\/desktop\/\*\*"/);
-  assert.match(trigger, /^\s+cancel-in-progress: true$/m);
   assert.doesNotMatch(source, /dorny\/paths-filter/);
   for (const action of ["actions/checkout", "actions/setup-node", "actions/upload-artifact"]) {
     assert.match(source, new RegExp(`${action}@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+`));
@@ -421,6 +443,8 @@ test("quality preserves commands and routes each domain independently after fail
       "npm run test --workspace=@getpaseo/protocol",
       "npm run test --workspace=@getpaseo/client",
       "npm run test --workspace=@getpaseo/highlight",
+      "npm run build:workflows",
+      "npm run test --workspace=@getpaseo/workflows",
       "npm run typecheck:examples --workspace=@getpaseo/client",
     ],
   };
@@ -523,9 +547,13 @@ test("desktop release stamps an 18-hour rollout on a tag push and by default on 
   assert.equal(tagPushDefault?.[1], "18");
 });
 
-test("workflows use only Linux runners", () => {
+test("workflows use only Linux runners and exclude unsupported deployment targets", () => {
   for (const path of filesUnder(".github/workflows", (candidate) => /\.ya?ml$/.test(candidate))) {
-    const lines = readFileSync(new URL(path, repoRoot), "utf8").match(/^\s+runs-on: .*$/gm) ?? [];
+    assert.doesNotMatch(
+      path,
+      /\/(?:docker|nix(?:-update-hash)?|deploy-relay|android-apk-release)\.ya?ml$/,
+    );
+    const lines = readFileSync(new URL(path, repoRoot), "utf8").match(/^\s+runs-on:.*$/gm) ?? [];
     for (const line of lines) {
       assert.match(line, /^\s+runs-on: ubuntu-(?:latest|\d{2}\.\d{2})$/, path);
     }

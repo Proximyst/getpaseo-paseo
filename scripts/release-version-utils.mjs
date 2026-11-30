@@ -1,3 +1,6 @@
+// These workspaces are versioned outside the main Paseo release train.
+export const INDEPENDENT_VERSION_WORKSPACES = new Set(["packages/workflows"]);
+
 const versionPattern =
   /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<prerelease>[0-9A-Za-z.-]+))?$/;
 const sourceTagPattern = /^(?:desktop(?:-linux)?-)?v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;

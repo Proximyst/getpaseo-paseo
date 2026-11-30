@@ -1,6 +1,6 @@
 # Brand assets
 
-Canonical marks, lockups, and wordmark font for **Paseo** and **Paseo Hub**. These are the source assets that will replace the existing icons across the app, desktop client, website, docs, and Hub in follow-up work.
+Canonical marks, lockups, and wordmark font for **Paseo** and **Paseo Hub**. These are the source assets for the icons across the app, desktop client, website, docs, and Hub.
 
 ## Brand architecture
 
@@ -37,6 +37,7 @@ All lockups (`lockups/*.svg`) share a `144`-unit height (`140`-unit flower ink h
 ```text
 assets/brand/
   build.mjs                     Regenerates all marks and lockups
+  build-app-icons.mjs           Regenerates the Linux desktop and web icons
   fonts/
     PlusJakartaSans-SemiBold.ttf
     OFL.txt
@@ -60,4 +61,12 @@ assets/brand/
 
 ```sh
 node assets/brand/build.mjs
+```
+
+## App icons
+
+`build-app-icons.mjs` renders the Linux desktop and web icons from `marks/paseo-white.svg`: the white butterfly on a black tile, and a blueprint tile for desktop development builds. Regenerate them after changing the butterfly:
+
+```sh
+node assets/brand/build-app-icons.mjs
 ```
