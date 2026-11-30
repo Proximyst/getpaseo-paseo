@@ -2,7 +2,7 @@
 # https://aur.archlinux.org/packages/paseo-desktop-git
 
 pkgname=paseo-proximyst-git
-pkgver=0.16.1.r6637.g110a99dbd
+pkgver=0.18.2
 pkgrel=1
 pkgdesc='Linux desktop and CLI for local AI coding agents (Proximyst fork)'
 arch=('x86_64')
