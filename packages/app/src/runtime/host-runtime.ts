@@ -2337,6 +2337,7 @@ export class HostRuntimeStore {
   // confirm when it adds a new host or changes a saved host's key, relay, or
   // TLS setting. The answer needs the saved hosts, so it waits for them to load.
   private async confirmLink(offer: ConnectionOffer): Promise<boolean> {
+    assertSupportedHostConnection(relayConnectionFromOffer(offer));
     await this.loadRegistry();
     return this.hostConfirmations.confirmLink(offer, this.hosts);
   }

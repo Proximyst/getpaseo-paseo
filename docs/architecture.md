@@ -183,7 +183,7 @@ Communicates with the daemon via the same WebSocket protocol as the app.
 
 ### `packages/relay` — Retained upstream transport code
 
-Relay encryption and protocol helpers remain as shared dependencies to keep upstream merges manageable. This fork does not connect to or deploy a relay, enable relay pairing, or support pairing-offer URLs. Existing relay configuration does not make relay a supported transport. Use direct connections, a VPN, or SSH instead; see [Connectivity](../public-docs/connectivity.md).
+Relay encryption and protocol helpers remain as shared dependencies to keep upstream merges manageable. This fork does not connect to or deploy a relay. It rejects relay pairing links before asking for confirmation or saving a host. Existing relay configuration does not make relay a supported transport. Use direct connections, a VPN, or SSH instead; see [Connectivity](../public-docs/connectivity.md).
 
 ### Paseo Hub
 
