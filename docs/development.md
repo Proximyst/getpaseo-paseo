@@ -489,8 +489,10 @@ npm run build:app-deps     # shared dependencies and browser audio
 Use `npm run build:server` whenever you have changed any daemon/server-facing package and need clean cross-package types or runtime behavior.
 
 Use the `:clean` variants when a file was deleted or renamed: an ordinary TypeScript build does
-not remove outputs from sources that no longer exist. The desktop build prepares the shared
-workspaces once for both the renderer and the packaged daemon.
+not remove outputs from sources that no longer exist. Disable incremental emit in build commands
+that run after a `dist/` cleanup: a surviving `.tsbuildinfo` can make TypeScript skip unchanged
+sources even when their outputs are gone. The desktop build prepares the shared workspaces once
+for both the renderer and the packaged daemon.
 
 The protocol and daemon emit with the native TypeScript compiler (`tsgo`). Keep the `typescript`
 package for tools that import the JavaScript compiler API. The emitted package paths and
