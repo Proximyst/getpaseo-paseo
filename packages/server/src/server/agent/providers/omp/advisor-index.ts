@@ -113,7 +113,7 @@ export class OmpAdvisorIndex {
         // A separate namespace cannot collide with OMP task ids, including nested advisors.
         const id = `omp-advisor:${file}`;
         events.push(advisorUpsert(id, dirent.name, messages, parentSubagentId));
-        appendAdvisorTimeline(events, id, messages, state);
+        await appendAdvisorTimeline(events, id, messages, state);
         state.size = snapshot.size;
         state.mtimeMs = snapshot.mtimeMs;
         this.transcripts.set(file, state);
@@ -169,17 +169,18 @@ function advisorUpsert(
   };
 }
 
-function appendAdvisorTimeline(
+async function appendAdvisorTimeline(
   events: AgentStreamEvent[],
   id: string,
   messages: readonly AdvisorMessage[],
   state: AdvisorTranscriptState,
-): void {
+): Promise<void> {
   for (const { id: entryId, entry, message } of messages) {
     if (state.seen.has(entryId)) continue;
-    state.seen.add(entryId);
     const timestamp = normalizeProviderReplayTimestamp(entry.timestamp);
-    for (const mapped of state.mapper.mapMessages([message])) {
+    const mappedEvents = await state.mapper.mapMessages([message]);
+    state.seen.add(entryId);
+    for (const mapped of mappedEvents) {
       if (mapped.type !== "timeline") continue;
       events.push({
         type: "provider_subagent",

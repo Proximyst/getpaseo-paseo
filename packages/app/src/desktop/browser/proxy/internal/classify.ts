@@ -1,7 +1,12 @@
 import { parseHostPort } from "@getpaseo/protocol/daemon-endpoints";
-import type { DesktopBrowserProxyTarget } from "@/desktop/host";
-import type { ActiveConnection, HostRuntimeConnectionStatus } from "@/runtime/host-runtime";
-import type { HostConnection } from "@/types/host-connection";
+import type { HostTransportSpec } from "@getpaseo/protocol/host-target";
+import type {
+  ActiveConnection,
+  HostRuntimeConnectionStatus,
+  HostRuntimeSnapshot,
+} from "@/runtime/host-runtime";
+import type { DaemonServerInfo } from "@/stores/session-store";
+import { hostConnectionUri, type HostConnection, type HostProfile } from "@/types/host-connection";
 
 const IPV4_LOOPBACK_PATTERN = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 
@@ -41,7 +46,7 @@ function isLoopbackDirectTcpEndpoint(endpoint: string): boolean {
 }
 
 export function isLocalHostConnection(connection: HostConnection | ActiveConnection): boolean {
-  if (connection.type === "directSocket" || connection.type === "directPipe") {
+  if (connection.type === "directSocket") {
     return true;
   }
   if (connection.type === "directTcp") {
@@ -50,45 +55,74 @@ export function isLocalHostConnection(connection: HostConnection | ActiveConnect
   return false;
 }
 
+function isUnsupportedConnection(type: HostConnection["type"]): boolean {
+  return type === "relay" || type === "directPipe";
+}
+
+/** The connection Electron main dials to tunnel to this host, or null when it cannot. */
 export function extractBrowserProxyTarget(
+  serverId: string,
   connection: HostConnection,
-): DesktopBrowserProxyTarget | null {
-  if (connection.type === "directTcp") {
-    if (isLoopbackDirectTcpEndpoint(connection.endpoint)) {
-      return null;
-    }
-    return {
-      type: "directTcp",
-      endpoint: connection.endpoint,
-      ...(connection.useTls !== undefined ? { useTls: connection.useTls } : {}),
-    };
-  }
-  if (connection.type === "remoteSsh") {
-    return {
-      type: "remoteSsh",
-      host: connection.host,
-      ...(connection.sshPort !== undefined ? { sshPort: connection.sshPort } : {}),
-      ...(connection.daemonPort !== undefined ? { daemonPort: connection.daemonPort } : {}),
-    };
-  }
-  return null;
+): string | null {
+  if (isUnsupportedConnection(connection.type) || isLocalHostConnection(connection)) return null;
+  return hostConnectionUri(connection, serverId);
 }
 
 export type HostBrowserRouting =
   | { kind: "local" }
-  | { kind: "remote"; support: "supported"; target: DesktopBrowserProxyTarget }
+  | { kind: "remote"; support: "supported"; target: HostTransportSpec }
   | { kind: "remote"; support: "daemon_update_required" }
-  | { kind: "remote"; support: "routed_unsupported" }
   | { kind: "remote"; support: "host_connecting" }
   | { kind: "remote"; support: "host_offline" };
 
-export interface ClassifyHostBrowserRoutingInput {
+type UnsupportedRouting = Exclude<HostBrowserRouting, { kind: "local" } | { support: "supported" }>;
+
+export interface BrowserRoutingFeatures {
+  networkTunnel?: boolean;
+  routedNetworkTunnel?: boolean;
+}
+
+/** One host as browser routing sees it: saved profile, live connection, and daemon features. */
+export interface BrowserRoutingHost {
   serverId: string;
+  password?: string;
   connections: readonly HostConnection[];
   activeConnection: ActiveConnection | null;
   activeConnectionId: string | null;
   connectionStatus: HostRuntimeConnectionStatus;
-  supportsNetworkTunnel: boolean | null;
+  /** Null until the host's server_info arrives. */
+  features: BrowserRoutingFeatures | null;
+}
+
+export interface ClassifyHostBrowserRoutingInput extends BrowserRoutingHost {
+  /** The host a routed active connection goes through, or null when it is unknown. */
+  origin: BrowserRoutingHost | null;
+}
+
+export function toBrowserRoutingHost(input: {
+  serverId: string;
+  profile: Pick<HostProfile, "connections" | "password"> | null;
+  snapshot: Pick<
+    HostRuntimeSnapshot,
+    "activeConnection" | "activeConnectionId" | "connectionStatus"
+  > | null;
+  serverInfo: Pick<DaemonServerInfo, "features"> | null;
+}): BrowserRoutingHost {
+  const { serverId, profile, snapshot, serverInfo } = input;
+  return {
+    serverId,
+    ...(profile?.password ? { password: profile.password } : {}),
+    connections: profile?.connections ?? [],
+    activeConnection: snapshot?.activeConnection ?? null,
+    activeConnectionId: snapshot?.activeConnectionId ?? null,
+    connectionStatus: snapshot?.connectionStatus ?? "offline",
+    features: serverInfo ? (serverInfo.features ?? {}) : null,
+  };
+}
+
+/** The origin host's serverId when the host is connected through another daemon. */
+export function routedOriginServerId(activeConnection: ActiveConnection | null): string | null {
+  return activeConnection?.type === "routed" ? activeConnection.endpoint : null;
 }
 
 function findMatchingHostConnection(
@@ -114,48 +148,83 @@ function findMatchingHostConnection(
   return null;
 }
 
+function unavailableWhileDisconnected(host: BrowserRoutingHost): UnsupportedRouting | null {
+  if (host.connectionStatus === "connecting" || host.connectionStatus === "idle") {
+    return { kind: "remote", support: "host_connecting" };
+  }
+  if (host.connectionStatus !== "online") {
+    return { kind: "remote", support: "host_offline" };
+  }
+  return null;
+}
+
+/** The origin daemon's active connection, which Electron main dials to reach a routed host. */
+function originConnectionOf(origin: BrowserRoutingHost): string | null {
+  const activeType = origin.activeConnection?.type;
+  if (activeType === "routed" || (activeType && isUnsupportedConnection(activeType))) return null;
+  const connection = findMatchingHostConnection(
+    origin.connections,
+    origin.activeConnectionId,
+    origin.activeConnection,
+  );
+  return connection && !isUnsupportedConnection(connection.type)
+    ? hostConnectionUri(connection, origin.serverId)
+    : null;
+}
+
+function classifyRoutedHost(
+  host: BrowserRoutingHost,
+  originServerId: string,
+  origin: BrowserRoutingHost | null,
+): HostBrowserRouting {
+  const hostUnavailable = unavailableWhileDisconnected(host);
+  if (hostUnavailable) return hostUnavailable;
+  if (!origin || origin.serverId !== originServerId) {
+    return { kind: "remote", support: "host_offline" };
+  }
+  const originUnavailable = unavailableWhileDisconnected(origin);
+  if (originUnavailable) return originUnavailable;
+
+  // COMPAT(routedNetworkTunnel): added in v0.18.3, remove gate after 2027-06-01.
+  // Both daemons must pass tunnel_hello through the host channel.
+  if (
+    host.features?.networkTunnel !== true ||
+    host.features.routedNetworkTunnel !== true ||
+    origin.features?.routedNetworkTunnel !== true
+  ) {
+    return { kind: "remote", support: "daemon_update_required" };
+  }
+
+  const via = originConnectionOf(origin);
+  if (!via) {
+    return { kind: "remote", support: "host_offline" };
+  }
+  return {
+    kind: "remote",
+    support: "supported",
+    target: {
+      via,
+      serverId: host.serverId,
+      ...(origin.password ? { originPassword: origin.password } : {}),
+    },
+  };
+}
+
 export function classifyHostBrowserRouting(
   input: ClassifyHostBrowserRoutingInput,
 ): HostBrowserRouting {
-  const {
-    connections,
-    activeConnection,
-    activeConnectionId,
-    connectionStatus,
-    supportsNetworkTunnel,
-  } = input;
-
+  const { serverId, connections, activeConnection, activeConnectionId, features, origin } = input;
   if (activeConnection) {
+    if (isUnsupportedConnection(activeConnection.type)) {
+      return { kind: "remote", support: "host_offline" };
+    }
     if (isLocalHostConnection(activeConnection)) {
       return { kind: "local" };
     }
-    if (activeConnection.type === "routed") {
-      return { kind: "remote", support: "routed_unsupported" };
+    const originServerId = routedOriginServerId(activeConnection);
+    if (originServerId) {
+      return classifyRoutedHost(input, originServerId, origin);
     }
-    if (activeConnection.type === "relay") {
-      return { kind: "remote", support: "host_offline" };
-    }
-  } else {
-    // No active connection yet (connecting/offline). Distinguish local hosts from remote
-    // hosts using saved connection definitions so remote tabs fail closed during startup.
-    if (connections.length === 0 || connections.some(isLocalHostConnection)) {
-      return { kind: "local" };
-    }
-    if (connections.every((conn) => conn.type === "routed")) {
-      return { kind: "remote", support: "routed_unsupported" };
-    }
-  }
-
-  if (connectionStatus === "connecting" || connectionStatus === "idle") {
-    return { kind: "remote", support: "host_connecting" };
-  }
-  if (connectionStatus !== "online") {
-    return { kind: "remote", support: "host_offline" };
-  }
-
-  // COMPAT(networkTunnel): added in v0.18.0, remove after 2027-05-26 once daemon floor >= v0.18.0.
-  if (supportsNetworkTunnel !== true) {
-    return { kind: "remote", support: "daemon_update_required" };
   }
 
   const matchedConnection = findMatchingHostConnection(
@@ -163,7 +232,25 @@ export function classifyHostBrowserRouting(
     activeConnectionId,
     activeConnection,
   );
-  const target = matchedConnection ? extractBrowserProxyTarget(matchedConnection) : null;
+  if (!activeConnection) {
+    if (matchedConnection && isUnsupportedConnection(matchedConnection.type)) {
+      return { kind: "remote", support: "host_offline" };
+    }
+    // Unhydrated or unknown hosts fail closed; saved local connections are positive evidence.
+    if (connections.some(isLocalHostConnection)) {
+      return { kind: "local" };
+    }
+  }
+
+  const hostUnavailable = unavailableWhileDisconnected(input);
+  if (hostUnavailable) return hostUnavailable;
+
+  // COMPAT(networkTunnel): added in v0.18.0, remove after 2027-05-26 once daemon floor >= v0.18.0.
+  if (features?.networkTunnel !== true) {
+    return { kind: "remote", support: "daemon_update_required" };
+  }
+
+  const target = matchedConnection ? extractBrowserProxyTarget(serverId, matchedConnection) : null;
   if (!target) {
     return { kind: "remote", support: "host_offline" };
   }

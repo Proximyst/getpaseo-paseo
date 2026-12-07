@@ -16,8 +16,9 @@ Preparation is reversible and runs on the release branch before the user authori
 4. Run the [pre-release sanity check](#pre-release-sanity-check) for stable releases, and report any findings to the user.
 5. Commit the approved changelog and any requested ACP update, then run `npm run format`, `npm run lint`, and `npm run typecheck`.
 6. Run `npm run release:prep:<mode>` to create the `chore(release): cut <version>` commit without a tag.
-7. Push `release/vX.Y.Z` or `release/vX.Y.Z-beta.N` and wait for `CI` and `Desktop Packages` on that branch to pass (never wait on `main` CI).
-8. Run the [pre-release dependency checks](#pre-release-dependency-checks) on the release commit.
+7. Push `release/vX.Y.Z` or `release/vX.Y.Z-beta.N`.
+8. Right after the push, open the unmerged [reconcile `main`](#reconcile-main) PR from `reconcile/vX.Y.Z` or `reconcile/vX.Y.Z-beta.N`, so its CI runs in parallel with the release branch's `CI` and `Desktop Packages`. Do not merge it during Preparation.
+9. Wait for `CI` and `Desktop Packages` on the release branch to pass (never wait on `main` CI), and run the [pre-release dependency checks](#pre-release-dependency-checks) on the release commit.
 
 ### Ship
 
@@ -27,7 +28,7 @@ First run `node scripts/push-current-release-tag.mjs --check` to verify the rele
 
 1. Run `npm run release:publish` for stable or `npm run release:publish:beta` for beta. Wait for publication to succeed before pushing the tag.
 2. Run `npm run release:push` to verify the clean release branch and push `vX.Y.Z` or `vX.Y.Z-beta.N` to `fork`. The tag starts `Desktop Release` and `Release Notes Sync`.
-3. As soon as the tag is pushed, open the [reconcile `main`](#reconcile-main) PR and create the [release heartbeat](#release-completion-and-heartbeat) without waiting for the Linux release build.
+3. Create the [release heartbeat](#release-completion-and-heartbeat) immediately after the tag push. Check the [reconcile `main`](#reconcile-main) PR against the tag and merge it once its checks pass, without waiting for the Linux build.
 
 ### Sync gates
 
@@ -35,7 +36,7 @@ Wait until every gate below passes before deleting the remote release branch or 
 
 - All seven `@getpaseo/*` npm packages are visible on `latest` (stable) or `beta` (beta), and on stable the `beta` dist-tag points to the shipped version unless an active newer beta exists.
 - `Desktop Release` and `Release Notes Sync` are green for the tag on `Proximyst/getpaseo-paseo`.
-- The GitHub Release is published and non-draft (marked prerelease for beta), with the synced changelog body, all expected Linux desktop artifacts, and the Linux updater manifest (`latest-linux.yml` for stable or `beta-linux.yml` for beta).
+- The GitHub Release is published and non-draft (marked prerelease for beta), with the synced changelog body, Linux desktop artifacts (AppImage, `.deb`, `.rpm`, `.tar.gz`), `SHA256SUMS-desktop-linux.txt`, and the Linux updater manifest (`latest-linux.yml` for stable or `beta-linux.yml` for beta). Desktop binaries have GitHub build provenance.
 - The reconcile PR is merged into `main`.
 
 Once all sync gates pass, delete the remote release branch (`git push fork --delete release/vX.Y.Z` or `release/vX.Y.Z-beta.N`), delete the heartbeat, and report the release as shipped.
@@ -117,12 +118,13 @@ Release from `Proximyst/getpaseo-paseo`, not upstream. Verify that `fork` points
    without a tag.
 5. Push the release branch (`git push -u fork HEAD`). Every `release/**` push triggers `CI`
    and `Desktop Packages` (Linux artifact smoke checks) in concurrency groups separate from
-   `main`. Wait for both runs on the release branch commit to pass, then complete the
+   `main`. Open the [reconcile `main`](#reconcile-main) PR now, without merging it. Wait for both
+   runs on the release branch commit to pass, then complete the
    [pre-release dependency checks](#pre-release-dependency-checks) on that commit. Pushing the
    branch without a tag does not publish.
-6. After go-ahead, follow [Ship](#ship): publish npm packages, push the tag, then start
-   reconciliation and the heartbeat without waiting for the Linux desktop build. Pushing only
-   the tag does not start a second branch CI run.
+6. After go-ahead, follow [Ship](#ship): publish npm packages, push the tag, create the
+   release heartbeat, and verify and merge the reconcile PR. Pushing only the tag does not
+   start a second branch CI run.
 
 When branching from a tag older than the release commands or `release/**` workflow triggers,
 cherry-pick the release-tooling changes to the release branch without changing product code,
@@ -135,7 +137,7 @@ computes that from a prerelease, so run `npm run release:check`, bump with
 `npm version 0.13.4-beta.1 --include-workspace-root --no-git-tag-version && git commit -m "chore(release): cut 0.13.4-beta.1"`,
 push the release branch for `CI` and `Desktop Packages`, and complete the
 [pre-release dependency checks](#pre-release-dependency-checks) before shipping with
-`npm run release:ship:beta` (or `npm run release:publish:beta` followed by `npm run release:push`).
+the [beta flow](#beta-flow), including the early reconcile PR.
 Record the tested beta tag as its source so its soak still counts for the unchanged content.
 
 ## Release inventory
@@ -164,31 +166,39 @@ For a promotion, every item defaults to defer.
 
 ## Reconcile main
 
-Right after the tag push, open a PR into `main` on `Proximyst/getpaseo-paseo` from a fresh
-branch off `fork/main` named `reconcile/vX.Y.Z` or `reconcile/vX.Y.Z-beta.N`. Reconciliation
-reads the tagged commit, so it does not wait for the Linux build:
+Open an unmerged PR into `main` on `Proximyst/getpaseo-paseo` during Preparation, right after
+pushing the release branch. Use a fresh branch off `fork/main` named `reconcile/vX.Y.Z` or
+`reconcile/vX.Y.Z-beta.N`. Reconciliation reads the release branch commit, so its CI can run
+in parallel with `CI` and `Desktop Packages` on the release branch:
 
 ```bash
-git fetch fork --tags
+git fetch fork
 git checkout -b reconcile/vX.Y.Z fork/main
-npm run release:reconcile -- --tag vX.Y.Z
+npm run release:reconcile -- --ref fork/release/vX.Y.Z
 ```
+
+Use `release/vX.Y.Z-beta.N` and `reconcile/vX.Y.Z-beta.N` for a beta. `--tag vX.Y.Z` reads a published tag instead, for a release that is already tagged.
 
 `scripts/reconcile-release.mjs` updates the working tree without cherry-picking stale lockfile
 hunks from the release base:
 
-- Copies the tagged `CHANGELOG.md` and `CHANGELOG.zh-CN.md` entries verbatim. A beta or promotion
+- Copies the release branch's `CHANGELOG.md` and `CHANGELOG.zh-CN.md` entries verbatim. A beta or promotion
   entry replaces the series beta entry on `main`. A stable hotfix on an older line is placed below
   any newer entries.
 - Updates release-train `package.json` versions and regenerates `package-lock.json` on top of current `main`
-  only when the shipped version is newer than `main`'s version, or repairs an out-of-date
+  only when the release version is newer than `main`'s version, or repairs an out-of-date
   lockfile when the versions already match.
 - Leaves unshipped work on `main` untouched and makes no claims about unshipped work in the
   changelog entry.
 
-Commit, open the PR into `main`, and merge once its checks pass. Delete the release branch
-from `fork` only after the PR merges and every [sync gate](#sync-gates) passes. The tag is
-the record of shipped source; Paseo maintains no release track besides `main`.
+Commit and open the PR into `main`, but do not merge it during Preparation.
+
+- If the release is cancelled, close the PR. `main` is untouched.
+- If the release branch changes before Ship, fetch `fork` and rerun `npm run release:reconcile -- --ref fork/release/vX.Y.Z` on the same reconcile branch. Commit and push any updates to the same PR.
+- After the tag is pushed, fetch tags and run `npm run release:reconcile -- --tag vX.Y.Z` on the reconcile branch. If it produces changes, commit and push them and wait for checks. Merge the green PR without waiting for the Linux build.
+
+Delete the release branch from `fork` only after the PR merges and every [sync gate](#sync-gates)
+passes. The tag is the record of shipped source; Paseo maintains no release track besides `main`.
 
 ## ACP catalog updates
 
@@ -241,14 +251,14 @@ npm run release:prep:patch
 # or:
 npm run release:prep:minor
 
-# 2. Push the release branch and wait for CI + Desktop Packages on this commit.
+# 2. Push the release branch and open the unmerged reconcile/vX.Y.Z PR.
 git push -u fork HEAD
-# Complete the pre-release dependency checks on this commit.
+# Wait for CI + Desktop Packages and complete the pre-release dependency checks.
 
 # 3. After go-ahead and green release-branch checks: publish to npm before pushing the tag.
 npm run release:ship
 
-# After the tag push, open the reconcile/vX.Y.Z PR into main and create the release heartbeat.
+# After the tag push, create the heartbeat and verify and merge the green reconcile PR.
 ```
 
 `scripts/push-current-release-tag.mjs` requires a clean `release/*` branch, checks that `HEAD`
@@ -259,9 +269,9 @@ different commit locally or on `fork`. It pushes only the tag, so no second bran
 order: highlight, relay, protocol, client, plugin, server, and CLI.
 
 The publisher skips package versions already visible on npm, retries transient registry errors,
-and waits for each newly published version to be visible before continuing. On stable releases,
-it checks `npm view @getpaseo/cli dist-tags` and moves `beta` across all seven packages when the
-stable version is newer (leaving an active newer beta in place).
+and polls the direct version endpoints in parallel after publication, for up to 10 minutes.
+On stable releases, it checks `npm view @getpaseo/cli dist-tags` and moves `beta` across all
+seven packages when the stable version is newer (leaving an active newer beta in place).
 
 Confirm the expected dist-tags on all seven packages before considering the stable release complete.
 
@@ -276,12 +286,13 @@ npm run release:check        # Typecheck, build, dry-run pack
 npm run version:all:patch
 npm run version:all:minor
 git push -u fork HEAD        # Trigger CI + Desktop Packages on release/vX.Y.Z
+# Open the reconcile/vX.Y.Z PR into main now (do not merge it).
 # Wait for CI and Desktop Packages and complete the pre-release dependency checks.
 # After go-ahead:
 node scripts/push-current-release-tag.mjs --check &&
   npm run release:publish &&
   npm run release:push
-# After the tag push, open reconcile/vX.Y.Z PR into main and create the release heartbeat.
+# After the tag push, create the heartbeat and verify and merge the green reconcile PR.
 ```
 
 ## Beta flow
@@ -294,21 +305,22 @@ npm run release:prep:beta:minor  # Start the next minor beta line
 # or for follow-up betas:
 npm run release:prep:beta:next   # Cut X.Y.Z-beta.2, beta.3, ...
 
-# 2. Push the release branch and wait for CI + Desktop Packages to pass:
+# 2. Push the release branch and open the unmerged reconcile/vX.Y.Z-beta.N PR.
 git push -u fork HEAD
-# Complete the pre-release dependency checks on this commit.
+# Wait for CI + Desktop Packages and complete the pre-release dependency checks.
 
 # 3. After go-ahead: publish to npm before pushing the tag.
 npm run release:ship:beta
-# After the tag push, start reconciliation and the heartbeat.
+# After the tag push, create the heartbeat and verify and merge the green reconcile PR.
 
 # Later, after soak, promote on release/vX.Y.Z:
 npm run release:prep:promote
 git push -u fork HEAD
+# Open the reconcile/vX.Y.Z PR into main now (do not merge it).
 # Wait for CI + Desktop Packages and complete the pre-release dependency checks.
 # After go-ahead:
 npm run release:ship
-# After the tag push, open reconcile/vX.Y.Z PR into main and create the release heartbeat.
+# After the tag push, create the heartbeat and verify and merge the green reconcile PR.
 ```
 
 - Beta tags are published GitHub prereleases like `v0.1.41-beta.1`.
@@ -453,10 +465,11 @@ Do not leave the fix as a paced release. The installs that took the bad release 
 
 ### Custom ramp on a manually-dispatched build
 
-`desktop-release.yml` accepts `rollout_hours` only on `workflow_dispatch`, which is the path used to rebuild an existing tag (retry a failed release, force a rebuild on a different ref). On that path, you can stamp a different ramp directly:
+`desktop-release.yml` accepts `rollout_hours` only on `workflow_dispatch`, which is the path used to rebuild an existing tag. On that path, you can stamp a different ramp directly:
 
 ```bash
 gh workflow run desktop-release.yml --repo Proximyst/getpaseo-paseo \
+  --ref v0.1.43 \
   -f tag=v0.1.43 \
   -f checkout_ref=v0.1.43 \
   -f rollout_hours=6
@@ -534,15 +547,16 @@ The GitHub Release body is populated automatically by the `Release Notes Sync` w
 If `release:publish` or `release:publish:beta` fails, do not push the tag. Correct the npm
 authentication, OTP, or local build issue and retry publication on the same commit. The
 publisher skips package versions already visible on npm and continues with the remaining packages.
+It refuses to publish an older beta if a newer one already holds the `beta` dist-tag.
 
-On `workflow_dispatch`, `tag` sets the release metadata, not the source checkout.
-Set `checkout_ref` explicitly to the tag to rebuild the original source, or to an approved
-fix commit to rebuild with that change. If omitted, the build uses the workflow's dispatch ref.
+On `workflow_dispatch`, `tag` sets release metadata. Select the release tag as the workflow
+ref to rebuild its exact source, or select an approved fix ref for a desktop-only rebuild.
+If you supply `checkout_ref`, it must match the workflow ref's commit for build provenance.
+The source tag must already exist. A code fix on `main` does not change the tagged source.
 
 To retry a failed release workflow, push a retry tag on the approved commit
 you want to build. Reusing the same retry tag name is expected; confirm the
-intended source and obtain authorization before moving any already-published
-release tag.
+intended source and obtain authorization before moving a retry tag.
 
 A failed desktop build leaves the GitHub Release as a draft. A successful retry
 uploads the Linux channel manifest with its release date and publishes the draft.
@@ -560,6 +574,8 @@ git tag -f desktop-v0.1.28 HEAD && git push fork desktop-v0.1.28 --force
 ```
 
 This ensures the checkout ref matches the approved code you want built, with the fix included. Both patterns rebuild Linux desktop assets only; npm publication is a separate release step.
+
+Never move `vX.Y.Z` or `vX.Y.Z-beta.N`. Use a new version for code changes that affect the npm packages.
 
 Only if the user explicitly approves a release without working desktop builds,
 inspect its assets and publish it manually:
@@ -801,6 +817,8 @@ question.
   you got wrong, rank every highlight again, and then edit the file. Moving only the named item
   leaves the same mistake in the others.
 
+Order sections as `Breaking`, `Security`, `Added`, `Improved`, `Changed`, `Plugins`, `Fixed` (omitting empty sections) so `Security` and `Plugins` stay visible above a long `Fixed` list.
+
 Bullets within each section (Added, Changed, Fixed) follow this order:
 
 1. **User-facing features and changes first** — things users will notice, want to try, or that change their workflow.
@@ -845,11 +863,11 @@ Every entry covers `previous stable release → release source`: first beta, lat
 - [ ] Every PR in the release range has been opened, and its full description and every linked issue have been read before drafting the changelog
 - [ ] Fold this beta into the series' single `CHANGELOG.md` entry (heading `## X.Y.Z-beta.N - YYYY-MM-DD`, previous stable → release source), review it against the changelog policy, get approval, and commit it with its [`CHANGELOG.zh-CN.md` translation](#changelog-translations) before running `release:prep:*`
 - [ ] The diff from the previous stable to the resolved release source is classified as patch or minor, with the target version and rationale approved
-- [ ] `npm run release:prep:beta:patch`, `release:prep:beta:minor`, or `release:prep:beta:next` created the version commit on `release/vX.Y.Z-beta.N` without a tag, and the pushed branch passed `CI` and `Desktop Packages` before shipping (never relying on `main` CI)
+- [ ] `npm run release:prep:beta:patch`, `release:prep:beta:minor`, or `release:prep:beta:next` created the version commit on `release/vX.Y.Z-beta.N` without a tag, and the pushed branch passed `CI` and `Desktop Packages` before shipping (never relying on `main` CI), with the unmerged reconcile PR opened right after the branch push
 - [ ] Complete the [pre-release dependency checks](#pre-release-dependency-checks) on the release commit
-- [ ] After go-ahead, npm publication succeeded before `npm run release:push` pushed `vX.Y.Z-beta.N` to `fork`; reconciliation and the heartbeat started after the tag push without waiting for the build
+- [ ] After go-ahead, npm publication succeeded before `npm run release:push` pushed `vX.Y.Z-beta.N` to `fork`; the reconcile PR was checked against the tag and the heartbeat started without waiting for the build
 - [ ] All seven `@getpaseo/*` packages have the version on `beta`, not `latest`
-- [ ] The GitHub prerelease was published only after `beta-linux.yml` was uploaded, and it has the changelog body and every expected Linux desktop asset
+- [ ] The GitHub prerelease has `beta-linux.yml`, checksums, the changelog body, and every expected Linux desktop asset
 - [ ] GitHub `Desktop Release` workflow for the `v*-beta.N` tag is green
 - [ ] GitHub `Release Notes Sync` mirrored the beta entry into the prerelease body
 - [ ] The [reconcile PR](#reconcile-main) merged the shipped entries and version into `main` without downgrading it, and `release/vX.Y.Z-beta.N` was deleted from `fork` only after all sync gates passed
@@ -865,11 +883,11 @@ Every entry covers `previous stable release → release source`: first beta, lat
 - [ ] Update `CHANGELOG.md` with user-facing release notes (features, fixes, not refactors). Promotion renames the series' `## X.Y.Z-beta.N` entry to `## X.Y.Z - YYYY-MM-DD` and re-checks it covers the full release. Commit the matching [`CHANGELOG.zh-CN.md` entry](#changelog-translations) with it
 - [ ] Verify the changelog heading follows strict `## X.Y.Z - YYYY-MM-DD` format
 - [ ] Ensure local format, lint, and typecheck pass and the working tree is clean before running `release:prep:*`
-- [ ] `npm run release:prep:patch`, `release:prep:minor`, or `release:prep:promote` created the version commit on `release/vX.Y.Z` without a tag, and the pushed branch passed `CI` and `Desktop Packages` before shipping (never relying on `main` CI)
+- [ ] `npm run release:prep:patch`, `release:prep:minor`, or `release:prep:promote` created the version commit on `release/vX.Y.Z` without a tag, and the pushed branch passed `CI` and `Desktop Packages` before shipping (never relying on `main` CI), with the unmerged reconcile PR opened right after the branch push
 - [ ] Complete the [pre-release dependency checks](#pre-release-dependency-checks) on the release commit
-- [ ] After go-ahead, npm publication succeeded before `npm run release:push` pushed `vX.Y.Z` to `fork`; reconciliation and the heartbeat started after the tag push without waiting for the build
+- [ ] After go-ahead, npm publication succeeded before `npm run release:push` pushed `vX.Y.Z` to `fork`; the reconcile PR was checked against the tag and the heartbeat started without waiting for the build
 - [ ] All seven `@getpaseo/*` packages have `latest` at the new stable and `beta` at that version unless an active newer beta holds it
-- [ ] The GitHub Release was published only after `latest-linux.yml` was uploaded, and it has the changelog body and every expected Linux desktop asset
+- [ ] The GitHub Release has `latest-linux.yml`, checksums, the changelog body, and every expected Linux desktop asset
 - [ ] GitHub `Desktop Release` workflow for the `v*` tag is green
 - [ ] GitHub `Release Notes Sync` is green and the release body matches the stable changelog entry
 - [ ] The [reconcile PR](#reconcile-main) merged the shipped entries and version into `main` without downgrading it, and `release/vX.Y.Z` was deleted from `fork` only after all sync gates passed

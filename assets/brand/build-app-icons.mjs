@@ -24,8 +24,13 @@ const DESKTOP_TILE_ON_CANVAS = 928 / CANVAS;
 // Artwork is drawn in the brand mark's own 700-unit box, which the tile fills.
 const TILE = 700;
 const TILE_RADIUS = 185;
-// Scale the mark down to keep clear of the tile's corners.
-const MARK_SCALE = 0.9;
+const MARK_INK = 527;
+// Keep the desktop mark clear of the tile's corners.
+const DESKTOP_MARK_SCALE = 0.9;
+
+const WEB_MARK_SCALE = (0.78 * TILE) / MARK_INK;
+// Artwork must fit inside the central 80% safe circle of a maskable PWA icon.
+const PWA_MASKABLE_MARK_SCALE = (0.68 * TILE) / MARK_INK;
 
 // Continuous corner geometry. Each pair is a distance back along the incoming edge and a distance
 // along the outgoing edge, in units of the corner radius.
@@ -131,9 +136,9 @@ function canvasSvg(boxOnCanvas, content) {
   ].join("\n");
 }
 
-function tileIconSvg({ artwork, tileOnCanvas, rounded = true }) {
+function tileIconSvg({ artwork, tileOnCanvas, rounded = true, markScale = DESKTOP_MARK_SCALE }) {
   const tile = rounded ? `<g clip-path="url(#tile)">${artwork.surface}</g>` : artwork.surface;
-  const mark = scaledAboutCentre(MARK_SCALE, brandMark());
+  const mark = scaledAboutCentre(markScale, brandMark());
   return canvasSvg(
     tileOnCanvas,
     [`<defs><clipPath id="tile">${TILE_SHAPE}</clipPath>${artwork.defs}</defs>`, tile, mark].join(
@@ -175,8 +180,10 @@ async function buildDesktopIcons() {
 }
 
 async function buildWebIcons() {
-  const square = tileIconSvg({ artwork: PRODUCTION, tileOnCanvas: 1, rounded: false });
-  const rounded = tileIconSvg({ artwork: PRODUCTION, tileOnCanvas: 1 });
+  const webTile = { artwork: PRODUCTION, tileOnCanvas: 1, markScale: WEB_MARK_SCALE };
+  const square = tileIconSvg({ ...webTile, rounded: false });
+  const rounded = tileIconSvg(webTile);
+  const maskable = tileIconSvg({ ...webTile, rounded: false, markScale: PWA_MASKABLE_MARK_SCALE });
 
   write("packages/app/assets/images/icon.png", await renderIcon(square, 1024, { opaque: true }));
   write(
@@ -185,6 +192,14 @@ async function buildWebIcons() {
   );
   write("packages/app/public/pwa-icon-192.png", await renderIcon(rounded, 192));
   write("packages/app/public/pwa-icon-512.png", await renderIcon(rounded, 512));
+  write(
+    "packages/app/public/pwa-icon-maskable-192.png",
+    await renderIcon(maskable, 192, { opaque: true }),
+  );
+  write(
+    "packages/app/public/pwa-icon-maskable-512.png",
+    await renderIcon(maskable, 512, { opaque: true }),
+  );
 }
 
 await buildDesktopIcons();

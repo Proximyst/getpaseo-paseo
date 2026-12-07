@@ -58,7 +58,8 @@ const spawnedLaunches: OmpRuntimeLaunch[] = [];
 afterEach(async () => {
   await Promise.all(
     spawnedLaunches.splice(0).map(({ argv }) => {
-      const extensionPath = argv[argv.indexOf("--extension") + 1];
+      const extensionIndex = argv.indexOf("--extension");
+      const extensionPath = extensionIndex === -1 ? undefined : argv[extensionIndex + 1];
       return extensionPath
         ? rm(path.dirname(extensionPath), { recursive: true, force: true })
         : undefined;
@@ -223,6 +224,28 @@ describe("OMP CLI runtime", () => {
 
     await session.close();
     await expect(access(extensionPath!)).rejects.toThrow();
+  });
+
+  test("sets the review system prompt directly without loading the integration extension", async () => {
+    const launches: OmpRuntimeLaunch[] = [];
+    const session = await createRuntime(createOmpChild(), launches).startSession({
+      cwd: "/workspace/review",
+      isolatedReview: true,
+      extraArgs: ["--no-extensions"],
+      systemPrompt: "Review only the pinned revisions",
+    });
+    try {
+      expect(launches[0]?.argv).toEqual([
+        "omp",
+        "--mode",
+        "rpc",
+        "--no-extensions",
+        "--system-prompt",
+        "Review only the pinned revisions",
+      ]);
+    } finally {
+      await session.close();
+    }
   });
 
   test("does not start OMP when the start was aborted before the extension was written", async () => {
@@ -730,6 +753,24 @@ describe("OMP CLI runtime", () => {
     expect(environment).toBeDefined();
 
     await expect(session.abort()).resolves.toBeUndefined();
+  });
+
+  test("abort without Stop ownership preserves the configured RPC timeout", async () => {
+    vi.useFakeTimers();
+    const child = createOmpChild();
+    const session = await createRuntime(child, [], { requestTimeoutMs: 100 }).startSession({
+      cwd: "/workspace/project",
+    });
+    try {
+      const result = expect(session.abort()).rejects.toThrow(
+        "phase=abort elapsedMs=100 timeoutMs=100",
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      await result;
+    } finally {
+      vi.useRealTimers();
+      await session.close();
+    }
   });
 
   test("abort resolves when the OMP process exits while the abort is in flight", async () => {

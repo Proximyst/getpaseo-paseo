@@ -4,7 +4,7 @@ import type {
   GithubPullRequestInboxDetailResponse,
 } from "@getpaseo/protocol/messages";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { RotateCw } from "lucide-react-native";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, Text, View } from "react-native";

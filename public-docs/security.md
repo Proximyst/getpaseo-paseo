@@ -18,7 +18,7 @@ The Paseo daemon runs on a Linux workstation or server. It listens for connectio
 
 Clients connect directly over WebSocket, optionally secured by a VPN or TLS reverse proxy. Linux desktop and CLI also support SSH tunnels to an already-running daemon. Browser users can forward the daemon's port through SSH manually, including when the daemon serves the bundled web UI.
 
-This fork does not support relay connections, pairing, or deployment, native mobile apps, or Docker deployment. Shared upstream encryption and protocol code remains for dependency and merge compatibility; it does not provide an enabled connection path. See [Connectivity](/docs/connectivity).
+Relay connections, pairing, and deployment are disabled. Configuration and environment overrides cannot enable them. Use the supported connection methods below or see [Connectivity](/docs/connectivity) for setup.
 
 ## Direct connections
 

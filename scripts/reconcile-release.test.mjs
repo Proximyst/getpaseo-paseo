@@ -138,13 +138,16 @@ test("reconcileRelease copies tagged changelogs and updates versions only when t
     const hotfixResult = reconcileRelease(
       { tag: "v0.16.3", cwd: dir },
       {
-        readTagFile(_tag, filePath) {
+        readRefFile(ref, filePath) {
+          assert.equal(ref, "refs/tags/v0.16.3");
           if (!tagFiles.has(filePath)) {
             throw new Error(`Missing ${filePath}`);
           }
           return tagFiles.get(filePath);
         },
-        verifyTag: () => {},
+        verifyRef(ref) {
+          assert.equal(ref, "refs/tags/v0.16.3");
+        },
         runNpm(args) {
           ranCommands.push(args);
         },
@@ -152,6 +155,7 @@ test("reconcileRelease copies tagged changelogs and updates versions only when t
     );
 
     // Hotfix 0.16.3 is older than main's 0.17.0-beta.1: keep main's version untouched.
+    assert.equal(hotfixResult.ref, "refs/tags/v0.16.3");
     assert.equal(hotfixResult.versionUpdated, false);
     assert.deepEqual(ranCommands, []);
     assert.equal(
@@ -180,10 +184,10 @@ test("reconcileRelease copies tagged changelogs and updates versions only when t
     const promoResult = reconcileRelease(
       { tag: "v0.17.0", cwd: dir },
       {
-        readTagFile(_tag, filePath) {
+        readRefFile(_ref, filePath) {
           return tagFiles.get(filePath);
         },
-        verifyTag: () => {},
+        verifyRef: () => {},
         runNpm(args) {
           ranCommands.push(args);
         },
@@ -249,8 +253,8 @@ test("reconcileRelease retries version sync and lockfile install when a prior ru
     const result = reconcileRelease(
       { tag: "v0.17.0-beta.2", cwd: dir },
       {
-        readTagFile: (_tag, filePath) => tagFiles.get(filePath),
-        verifyTag: () => {},
+        readRefFile: (_ref, filePath) => tagFiles.get(filePath),
+        verifyRef: () => {},
         runNpm(args) {
           ranCommands.push(args);
           if (args[1] === "release:prepare") {
@@ -281,8 +285,8 @@ test("reconcileRelease retries version sync and lockfile install when a prior ru
     const idempotent = reconcileRelease(
       { tag: "v0.17.0-beta.2", cwd: dir },
       {
-        readTagFile: (_tag, filePath) => tagFiles.get(filePath),
-        verifyTag: () => {},
+        readRefFile: (_ref, filePath) => tagFiles.get(filePath),
+        verifyRef: () => {},
         runNpm(args) {
           ranCommands.push(args);
         },
@@ -293,4 +297,103 @@ test("reconcileRelease retries version sync and lockfile install when a prior ru
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function makeRefDeps(refFiles, calls) {
+  return {
+    verifyRef(ref) {
+      calls.verified = ref;
+    },
+    readRefFile(ref, filePath) {
+      calls.reads = [...(calls.reads ?? []), `${ref}:${filePath}`];
+      if (!refFiles.has(filePath)) {
+        throw new Error(`Missing ${filePath}`);
+      }
+      return refFiles.get(filePath);
+    },
+    runNpm(args) {
+      calls.npm = [...(calls.npm ?? []), args];
+    },
+  };
+}
+
+function writeMainCheckout(dir) {
+  writeFileSync(path.join(dir, "CHANGELOG.md"), MAIN_CHANGELOG_WITH_BETA);
+  writeFileSync(
+    path.join(dir, "CHANGELOG.zh-CN.md"),
+    "# Changelog\n\n## 0.17.0-beta.1 - 2026-11-19\n\n- 旧内容\n",
+  );
+  writeFileSync(
+    path.join(dir, "package.json"),
+    `${JSON.stringify({ name: "paseo", version: "0.17.0-beta.1" }, null, 2)}\n`,
+  );
+}
+
+test("reconcileRelease reads a beta release branch ref without any tag", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "reconcile-ref-beta-"));
+  try {
+    writeMainCheckout(dir);
+    const refFiles = new Map([
+      ["package.json", `${JSON.stringify({ name: "paseo", version: "0.17.0-beta.2" })}\n`],
+      ["CHANGELOG.md", "# Changelog\n\n## 0.17.0-beta.2 - 2026-11-21\n\n- Beta 2\n"],
+      ["CHANGELOG.zh-CN.md", "# Changelog\n\n## 0.17.0-beta.2 - 2026-11-21\n\n- 测试版 2\n"],
+    ]);
+    const calls = {};
+
+    const result = reconcileRelease(
+      { ref: "fork/release/v0.17.0-beta.2", cwd: dir },
+      makeRefDeps(refFiles, calls),
+    );
+
+    assert.equal(calls.verified, "fork/release/v0.17.0-beta.2");
+    assert.equal(result.ref, calls.verified);
+    assert.equal(result.version, "0.17.0-beta.2");
+    assert.equal(result.versionUpdated, true);
+    assert.deepEqual(calls.npm, [
+      ["run", "version:sync-internal"],
+      ["run", "release:prepare"],
+    ]);
+    assert.match(
+      readFileSync(path.join(dir, "CHANGELOG.md"), "utf8"),
+      /^# Changelog\n\n## 0\.17\.0-beta\.2 - 2026-11-21\n/,
+    );
+    assert.doesNotMatch(readFileSync(path.join(dir, "CHANGELOG.md"), "utf8"), /beta\.1/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reconcileRelease reads a stable release branch ref without a tag", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "reconcile-ref-stable-"));
+  try {
+    writeMainCheckout(dir);
+    const refFiles = new Map([
+      ["package.json", `${JSON.stringify({ name: "paseo", version: "0.17.0" })}\n`],
+      ["CHANGELOG.md", "# Changelog\n\n## 0.17.0 - 2026-11-22\n\n- Stable\n"],
+      ["CHANGELOG.zh-CN.md", "# Changelog\n\n## 0.17.0 - 2026-11-22\n\n- 稳定版\n"],
+    ]);
+    const calls = {};
+
+    const result = reconcileRelease(
+      { ref: "release/v0.17.0", cwd: dir },
+      makeRefDeps(refFiles, calls),
+    );
+
+    assert.equal(calls.verified, "release/v0.17.0");
+    assert.equal(result.version, "0.17.0");
+    assert.equal(result.versionUpdated, true);
+    assert.equal(result.ref, calls.verified);
+    assert.match(readFileSync(path.join(dir, "CHANGELOG.zh-CN.md"), "utf8"), /稳定版/);
+    assert.ok(calls.reads.every((read) => read.startsWith("release/v0.17.0:")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reconcileRelease requires exactly one of ref or tag", () => {
+  assert.throws(() => reconcileRelease({}), /exactly one of --ref or --tag/);
+  assert.throws(
+    () => reconcileRelease({ ref: "release/v0.17.0", tag: "v0.17.0" }),
+    /exactly one of --ref or --tag/,
+  );
 });

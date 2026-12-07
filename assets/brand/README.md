@@ -70,3 +70,6 @@ node assets/brand/build.mjs
 ```sh
 node assets/brand/build-app-icons.mjs
 ```
+
+The web manifest uses rounded icons for `purpose: "any"` and opaque, full-bleed
+icons for `purpose: "maskable"`. Maskable artwork fits the central 80% safe circle.

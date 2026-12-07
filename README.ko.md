@@ -35,16 +35,12 @@
   <img src="https://paseo.sh/hero-mockup.png" alt="Paseo app screenshot" width="100%">
 </p>
 
-<p align="center">
-  <img src="https://paseo.sh/mobile-mockup.png" alt="Paseo mobile app" width="100%">
-</p>
-
-내 컴퓨터에서 에이전트를 병렬로 실행하세요. 데스크톱이나 휴대폰에서 배포하세요.
+내 컴퓨터에서 에이전트를 병렬로 실행하고 Linux 데스크톱, 브라우저, CLI에서 작업하세요.
 
 - **셀프 호스팅:** 에이전트는 완전한 개발 환경이 갖춰진 내 컴퓨터에서 실행됩니다. 평소 쓰던 도구, 설정, 스킬을 그대로 쓸 수 있습니다.
 - **여러 제공자 지원:** Claude Code, Codex, Copilot, OpenCode, Pi를 하나의 인터페이스에서 사용할 수 있습니다. 작업마다 알맞은 모델을 고를 수 있습니다.
 - **음성 제어:** 음성 모드에서 작업을 말로 지시하거나 문제를 음성으로 함께 검토할 수 있습니다. 손을 쓰지 않고 작업해야 할 때 유용합니다.
-- **여러 기기 지원:** iOS, Android, 데스크톱, 웹, CLI를 지원합니다. 데스크톱에서 시작해 휴대폰으로 확인하고 터미널에서 자동화할 수 있습니다.
+- **연결 방식:** 직접 WebSocket 연결, SSH, 로컬 Unix 소켓을 지원합니다.
 - **개인정보 보호 우선:** Paseo는 텔레메트리, 추적, 강제 로그인을 사용하지 않습니다.
 
 ## 스폰서
@@ -54,13 +50,13 @@
   <tr valign="top">
     <td align="center" width="33%"><a href="https://hoplite.sh/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/hoplite-on-dark.svg"><img src="packages/website/public/sponsors/hoplite-on-light.svg" alt="Hoplite" height="40"></picture></a><br><sub>Hoplite runs swarms of coding agents in the cloud.</sub></td>
     <td align="center" width="33%"><a href="https://encore.dev/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/encore-on-dark.svg"><img src="packages/website/public/sponsors/encore-on-light.svg" alt="Encore" height="40"></picture></a><br><sub>Encore lets AI agents ship to production safely, at scale, in your own cloud.</sub></td>
-    <td align="center" width="33%"><a href="https://paseo.sh/sponsor">Paseo 스폰서 되기</a></td>
+    <td align="center" width="33%"><a href="https://logits.com/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/logits-on-dark.svg"><img src="packages/website/public/sponsors/logits-on-light.svg" alt="Logits" height="40"></picture></a><br><sub>Optimized intelligence per token, second, dollar.</sub></td>
   </tr>
 </table>
 
 ## 시작하기
 
-Paseo는 코딩 에이전트를 관리하는 로컬 서버인 데몬을 실행합니다. 데스크톱 앱, 모바일 앱, 웹 앱, CLI 같은 클라이언트가 이 데몬에 연결합니다.
+Paseo는 코딩 에이전트를 관리하는 로컬 서버인 데몬을 실행합니다. Linux 데스크톱 앱, 브라우저, CLI가 이 데몬에 연결합니다.
 
 ### 준비 사항
 
@@ -74,9 +70,7 @@ Paseo는 코딩 에이전트를 관리하는 로컬 서버인 데몬을 실행�
 
 ### 데스크톱 앱(권장)
 
-[paseo.sh/download](https://paseo.sh/download) 또는 [GitHub 릴리스 페이지](https://github.com/getpaseo/paseo/releases)에서 다운로드하세요. 앱을 열면 데몬이 자동으로 시작됩니다. 별도로 설치할 것은 없습니다.
-
-휴대폰에서 연결하려면 **설정 → 호스트 → 기기 페어링**을 여세요.
+[이 포크의 GitHub 릴리스](https://github.com/Proximyst/getpaseo-paseo/releases)에서 Linux 버전을 다운로드하세요. 앱을 열면 데몬이 자동으로 시작됩니다.
 
 ### CLI / 헤드리스 환경
 
@@ -87,7 +81,7 @@ npm install -g @getpaseo/cli
 paseo
 ```
 
-Paseo가 로컬에서 시작된 뒤 기기 페어링을 위한 종단 간 암호화 릴레이를 켤지 묻습니다. 거절하면 TCP, Tailscale 또는 다른 VPN으로 직접 연결할 수 있습니다. 이 방식은 서버나 원격 머신에서 유용합니다.
+원격 데몬에는 신뢰할 수 있는 LAN이나 VPN을 통해 직접 연결할 수 있습니다. Linux 데스크톱 앱과 CLI는 SSH 연결도 지원합니다.
 
 자세한 설치와 설정은 아래 문서를 참고하세요.
 
@@ -97,7 +91,7 @@ Paseo가 로컬에서 시작된 뒤 기기 페어링을 위한 종단 간 암호
 
 ### Fork 지원 범위
 
-이 fork는 Linux 데스크톱, 브라우저와 CLI만 지원하며 Docker 배포를 제공하지 않습니다. 현재 설치 및 연결 방법은 [영문 README](README.md)를 참고하세요. 나머지 번역은 upstream 설명을 보존합니다.
+이 포크는 Docker, iOS/Android 앱과 앱 스토어(F-Droid 포함), Windows, macOS, Nix, GPUI 빌드, 릴레이 연결·페어링·배포를 지원하지 않습니다. 자세한 내용은 [포크 지원 범위](README.md#retained-upstream-code)를 참고하세요.
 
 ## CLI
 
@@ -136,16 +130,16 @@ npx skills add getpaseo/paseo
 모노레포 패키지 구성은 다음과 같습니다.
 
 - `packages/server`: Paseo 데몬(에이전트 프로세스 오케스트레이션, WebSocket API, MCP 서버 제공)
-- `packages/app`: Expo 클라이언트(iOS, Android, 웹)
+- `packages/app`: 브라우저 및 Linux Electron용 Expo 클라이언트
 - `packages/cli`: `paseo` CLI(데몬과 에이전트 워크플로)
 - `packages/desktop`: Electron 데스크톱 앱
-- `packages/relay`: 데몬과 클라이언트가 쓰는 릴레이 전송 및 암호화 패키지
+- `packages/relay`: 업스트림 호환성을 위해 보존한 암호화 및 프로토콜 코드. 릴레이 연결은 비활성화됨
 - `packages/website`: 마케팅 사이트 및 문서(`paseo.sh`)
 
 자주 쓰는 명령:
 
 ```bash
-# 모든 로컬 개발 서비스 실행
+# 개발용 데몬 실행
 npm run dev
 
 # 개별 환경 실행
@@ -167,7 +161,6 @@ Paseo는 한 사람이 개발하며, 사용하는 분들의 후원으로 운영�
 
 ## 관련 프로젝트
 
-- [getpaseo/paseo-relay](https://github.com/getpaseo/paseo-relay) — Elixir로 작성한 공식 분산형 릴레이
 - [paseo-skins](https://github.com/huangguang1999/paseo-skins) — 커뮤니티 테마와 Agent Skill을 제공하고, 코드 수정 없이 쓸 수 있는 데스크톱 테마 로더
 - [paseo-vscode](https://marketplace.visualstudio.com/items?itemName=hinnes.paseo-vscode) — VS Code 확장 프로그램
 

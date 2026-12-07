@@ -6,7 +6,9 @@ import type {
   WorkspaceProjectDescriptorPayload,
 } from "@getpaseo/protocol/messages";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
-import { GitBranch, GitPullRequest, X } from "lucide-react-native";
+import GitBranch from "lucide-react-native/icons/git-branch";
+import GitPullRequest from "lucide-react-native/icons/git-pull-request";
+import X from "lucide-react-native/icons/x";
 import {
   useCallback,
   useEffect,

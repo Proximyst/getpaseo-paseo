@@ -14,7 +14,7 @@ Paseo 以本地运行为优先：Agent 在你自己的机器上运行，客户�
 
 客户端通过 WebSocket 直接连接，可以使用 VPN 或 TLS 反向代理加密。Linux 桌面端和 CLI 也可以通过 SSH 隧道访问已运行的 daemon。浏览器用户可以手动通过 SSH 转发 daemon 的端口；daemon 提供内置 Web UI 时也可这样连接。
 
-本 fork 不支持中继连接、配对或部署，也不支持原生移动应用或 Docker 部署。为兼容依赖和上游合并而保留的共享加密和协议代码，并不提供可用的连接方式。参见[连接方式](/docs/connectivity)。
+本 fork 已禁用中继连接、配对和部署，不能通过配置或环境变量启用。请使用下文支持的连接方式，或参见[连接方式](/docs/connectivity)了解设置方法。
 
 ## 直接连接 {#direct-connections}
 

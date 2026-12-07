@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { gotoAppShell, openSettings } from "./app";
 import { wsRoutePatternForPort } from "./daemon-port";
+import { decodeWsTextFrame } from "./ws-frames";
 import { goToSetupStep, showSetupAgainFromSettings } from "./onboarding";
 import { openSettingsHostSection, seedSavedSettingsHosts } from "./settings";
 
@@ -10,6 +11,12 @@ export async function openHostDevices(page: Page, daemon: DevicesHost): Promise<
   await openAppWithHost(page, daemon);
   await openSettings(page);
   await openSettingsHostSection(page, daemon.serverId, "devices");
+  await openPairDeviceWaysSheet(page);
+}
+
+export async function openPairDeviceWaysSheet(page: Page): Promise<void> {
+  await page.getByTestId("devices-pair-button").click();
+  await expect(page.getByTestId("devices-pair-sheet")).toBeVisible();
 }
 
 /** Loads the app afresh with `daemon` as its first host, then opens setup's Devices step. */
@@ -113,10 +120,12 @@ export async function cancelTailscaleTurnOff(page: Page, address: string): Promi
  */
 export async function confirmTailscaleTurnOff(page: Page, address: string): Promise<void> {
   const question = answerNextDialog(page, "accept");
-  await page.getByRole("switch", { name: "Tailscale", exact: true }).click();
+  const sheet = page.getByTestId("devices-pair-sheet");
+  const scope = (await sheet.isVisible()) ? sheet : page;
+  await scope.getByRole("switch", { name: "Tailscale", exact: true }).click();
   expect(await question).toBe(TURN_OFF_QUESTION);
-  await expect(page.getByText("Host is not connected", { exact: true })).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Tailscale", exact: true })).toHaveCount(0);
+  await expect(scope.getByText("Host is not connected", { exact: true })).toBeVisible();
+  await expect(scope.getByRole("switch", { name: "Tailscale", exact: true })).toHaveCount(0);
   await expectHostUnreachableAt(address);
 }
 
@@ -176,12 +185,13 @@ async function recordTailscaleRow(page: Page): Promise<() => Promise<TailscaleRo
         (element) => element !== label && isVisibleText(element),
       );
       const toggle = document.querySelector('[role="switch"][aria-label="Tailscale"]');
+      const dialogTop = label.closest('[role="dialog"]')?.getBoundingClientRect().top ?? 0;
       return {
         value: readValue(toggle),
         address: document.querySelector('[data-testid="devices-tailscale-address"]') !== null,
         hint: hint?.textContent ?? "",
-        labelTop: Math.round(label.getBoundingClientRect().top),
-        hintTop: Math.round(hint?.getBoundingClientRect().top ?? -1),
+        labelTop: Math.round(label.getBoundingClientRect().top - dialogTop),
+        hintTop: hint ? Math.round(hint.getBoundingClientRect().top - dialogTop) : -1,
       };
     };
     const recorder = {
@@ -300,9 +310,10 @@ function deliverInOrderAfter(delay: () => number, deliver: (message: string | Bu
 }
 
 export async function expectTailscaleUpdateRequired(page: Page): Promise<void> {
-  await expect(page.getByRole("switch", { name: "Tailscale", exact: true })).toBeDisabled();
-  await expect(page.getByText("Update this host to use Tailscale", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "How to update", exact: true })).toBeVisible();
+  const sheet = page.getByTestId("devices-pair-sheet");
+  await expect(sheet.getByRole("switch", { name: "Tailscale", exact: true })).toBeDisabled();
+  await expect(sheet.getByText("Update this host to use Tailscale", { exact: true })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: "How to update", exact: true })).toBeVisible();
 }
 
 export async function expectTailscaleUnavailable(page: Page): Promise<void> {
@@ -342,15 +353,15 @@ export function observeDaemonStatusPolling(page: Page, port: number) {
   page.on("websocket", (socket) => {
     if (!socket.url().includes(`:${port}`)) return;
     socket.on("framesent", ({ payload }) => {
-      const message = typeof payload === "string" ? payload : payload.toString();
-      if (message.includes('"type":"daemon.get_status.request"')) {
+      const message = decodeWsTextFrame(payload);
+      if (message?.includes('"type":"daemon.get_status.request"')) {
         waitingForRequest?.();
         waitingForRequest = null;
       }
     });
     socket.on("framereceived", ({ payload }) => {
-      const message = typeof payload === "string" ? payload : payload.toString();
-      if (message.includes('"type":"daemon.get_status.response"')) {
+      const message = decodeWsTextFrame(payload);
+      if (message?.includes('"type":"daemon.get_status.response"')) {
         lastResponseAt = Date.now();
         waitingForResponse?.();
         waitingForResponse = null;

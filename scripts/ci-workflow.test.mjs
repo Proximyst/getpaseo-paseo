@@ -17,6 +17,7 @@ const desktopPackagePath = new URL("packages/desktop/package.json", repoRoot);
 const gatedCiJobs = new Map([
   ["quality", { name: "quality", contracts: ["format", "quality", "relay", "sdk"] }],
   ["typecheck", { name: "typecheck", contract: "quality" }],
+  ["website-tests", { name: "website-tests", contract: "website" }],
   ["server-tests-ubuntu", { name: "server-tests (ubuntu-latest)", contracts: ["server", "hub"] }],
   ["desktop-tests-ubuntu", { name: "desktop-tests (ubuntu-latest)", contract: "desktop" }],
   ["app-tests", { name: "app-tests", contract: "app" }],
@@ -147,6 +148,10 @@ test("main npm releases publish before pushing the tag", () => {
   const rootManifest = JSON.parse(readFileSync(new URL("package.json", repoRoot), "utf8"));
   assert.match(rootManifest.scripts["release:publish"], /scripts\/publish-release-packages\.mjs/);
   assert.match(
+    rootManifest.scripts["release:publish:beta"],
+    /scripts\/publish-release-packages\.mjs --beta/,
+  );
+  assert.match(
     rootManifest.scripts["release:ship"],
     /^node scripts\/push-current-release-tag\.mjs --check && npm run release:publish && npm run release:push$/,
   );
@@ -160,12 +165,14 @@ test("main npm releases publish before pushing the tag", () => {
 test("published npm packages declare and ship the repository license", () => {
   const rootManifest = JSON.parse(readFileSync(new URL("package.json", repoRoot), "utf8"));
   const workspaceArgs = PUBLISH_WORKSPACES.map((workspace) => `--workspace=${workspace}`);
-  const packed = JSON.parse(
+  const packOutput = JSON.parse(
     execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json", ...workspaceArgs], {
       cwd: repoRoot,
       encoding: "utf8",
     }),
   );
+  // npm 12 keys pack results by package name; earlier versions return an array.
+  const packed = Array.isArray(packOutput) ? packOutput : Object.values(packOutput);
   const manifests = new Map(
     rootManifest.workspaces.map((workspace) => {
       const directory = new URL(`${workspace}/`, repoRoot);
@@ -173,22 +180,13 @@ test("published npm packages declare and ship the repository license", () => {
       return [manifest.name, { directory, manifest }];
     }),
   );
-  const licenses = packed.map(({ name, files }) => ({
-    name,
-    license: manifests.get(name).manifest.license,
-    files: files.filter((file) => file.path === "LICENSE").map((file) => file.path),
-  }));
-  assert.deepEqual(
-    licenses,
-    PUBLISH_WORKSPACES.map((workspace) => ({
-      name: workspace,
-      license: "Apache-2.0",
-      files: ["LICENSE"],
-    })),
-  );
+  assert.deepEqual(packed.map(({ name }) => name).sort(), [...PUBLISH_WORKSPACES].sort());
   const repositoryLicense = readFileSync(new URL("LICENSE", repoRoot), "utf8");
-  for (const { name } of packed) {
-    const { directory } = manifests.get(name);
+  for (const { name, files } of packed) {
+    const { directory, manifest } = manifests.get(name);
+    assert.equal(manifest.license, "Apache-2.0", name);
+    const licensePaths = files.filter(({ path }) => path === "LICENSE").map(({ path }) => path);
+    assert.deepEqual(licensePaths, ["LICENSE"], name);
     assert.equal(readFileSync(new URL("LICENSE", directory), "utf8"), repositoryLicense, name);
   }
 });
@@ -213,11 +211,12 @@ test("focused contracts stay inside existing required checks", () => {
   assert.ok(!jobs.has("playwright-desktop"));
 });
 
-test("ordinary CI keeps app tests without prebuilding Android modules", () => {
+test("app CI tests the web export without enabling a native build", () => {
   const source = readFileSync(ciWorkflowPath, "utf8");
   const app = jobBlocks(source).get("app-tests").join("\n");
   assert.match(app, /npm run build:app-deps/);
   assert.match(app, /npm run test --workspace=@getpaseo\/app/);
+  assert.match(app, /npm run build:web:export && npm run check:web-size/);
   assert.doesNotMatch(source, /test:android|expo prebuild|gradlew|actions\/setup-java/);
 });
 
@@ -287,7 +286,7 @@ test("PR routing declares stable behavior ownership", () => {
       "packages/server/src/server/agent/providers/codex-app-server-agent.ts",
       "packages/server/src/server/agent/providers/claude/agent.ts",
       "packages/server/src/server/agent/plugin-provider.ts",
-      "packages/server/src/server/plugins/{index,plugin-process,plugin-process-protocol,runtime}.ts",
+      "packages/server/src/server/plugins/{index,managed-source,plugin-process,plugin-process-protocol,runtime}.ts",
       "packages/server/src/executable-resolution/**",
       "packages/plugin/src/server/provider.ts",
       "packages/app/src/!(desktop)/**",
@@ -301,7 +300,17 @@ test("PR routing declares stable behavior ownership", () => {
       "packages/react-native-enriched-markdown/**",
     ],
     relay: ["packages/relay/**"],
-    cli: ["packages/cli/**", "packages/server/**", "plugins/**"],
+    website: [
+      "packages/website/**",
+      "packages/protocol/**",
+      "public-docs/**",
+      "CHANGELOG.md",
+      "CHANGELOG.zh-CN.md",
+      "README*.md",
+      "assets/brand/**",
+      "packages/app/assets/images/editor-apps/finder.png",
+    ],
+    cli: ["packages/cli/**", "packages/server/**", "packages/plugin/**", "plugins/**"],
   });
 });
 
@@ -368,7 +377,7 @@ test("browser and desktop tests have exclusive, directory-owned suites", () => {
     "packages/server/src/server/agent/providers/codex-app-server-agent.ts",
     "packages/server/src/server/agent/providers/claude/agent.ts",
     "packages/server/src/server/agent/plugin-provider.ts",
-    "packages/server/src/server/plugins/{index,plugin-process,plugin-process-protocol,runtime}.ts",
+    "packages/server/src/server/plugins/{index,managed-source,plugin-process,plugin-process-protocol,runtime}.ts",
     "packages/server/src/executable-resolution/**",
     "packages/plugin/src/server/provider.ts",
     "packages/app/src/!(desktop)/**",
@@ -397,6 +406,22 @@ test("CI and desktop packaging verify release branches isolated from main traffi
   for (const action of ["actions/checkout", "actions/setup-node", "actions/upload-artifact"]) {
     assert.match(source, new RegExp(`${action}@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+`));
   }
+});
+
+test("website tests run in their own website-gated job without blocking typecheck", () => {
+  const jobs = jobBlocks(readFileSync(ciWorkflowPath, "utf8"));
+  const typecheck = jobs.get("typecheck").join("\n");
+  const website = jobs.get("website-tests").join("\n");
+
+  assert.match(typecheck, /^    runs-on: ubuntu-latest$/m);
+  assert.doesNotMatch(typecheck, /playwright|website-browser-debs|packages\/website/);
+
+  assert.match(website, /^    runs-on: ubuntu-24\.04$/m);
+  assert.match(website, /run: npm run build:protocol$/m);
+  assert.match(website, /run: npx vitest run packages\/website\/src --bail=1$/m);
+  assert.match(website, /npx playwright install --with-deps chromium webkit/);
+  assert.match(website, /run: npm run test:e2e --workspace=@getpaseo\/website$/m);
+  assert.match(website, /name: website-playwright-results/);
 });
 
 test("eight Playwright shards share two-worker coverage", () => {
@@ -430,7 +455,7 @@ test("quality preserves commands and routes each domain independently after fail
   const commands = {
     format: ["npm run format:check"],
     quality: [
-      "npx --yes lockfile-lint --path package-lock.json --type npm --allowed-hosts npm --validate-https --validate-integrity",
+      "npm exec --no -- lockfile-lint --path package-lock.json --type npm --allowed-hosts npm --validate-https --validate-integrity",
       "npm run lint",
       "node --test scripts/oxlint/paseo-plugin.test.mjs",
     ],
@@ -551,11 +576,66 @@ test("workflows use only Linux runners and exclude unsupported deployment target
   for (const path of filesUnder(".github/workflows", (candidate) => /\.ya?ml$/.test(candidate))) {
     assert.doesNotMatch(
       path,
-      /\/(?:docker|nix(?:-update-hash)?|deploy-relay|android-apk-release)\.ya?ml$/,
+      /\/(?:docker|nix(?:-update-hash)?|deploy-relay|android-apk-release|gpui-nightly|npm-release)\.ya?ml$/,
     );
     const lines = readFileSync(new URL(path, repoRoot), "utf8").match(/^\s+runs-on:.*$/gm) ?? [];
     for (const line of lines) {
       assert.match(line, /^\s+runs-on: ubuntu-(?:latest|\d{2}\.\d{2})$/, path);
     }
+  }
+});
+
+test("GitHub Actions are pinned to full commit SHAs", () => {
+  for (const path of filesUnder(".github/workflows", (candidate) => candidate.endsWith(".yml"))) {
+    const source = readFileSync(new URL(path, repoRoot), "utf8");
+    for (const match of source.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)) {
+      if (match[1].startsWith("./")) continue;
+      assert.match(match[1], /@[0-9a-f]{40}$/, `${path}: ${match[1]}`);
+    }
+  }
+});
+
+test("desktop release verifies the built commit, publishes Linux checksums, and attests binaries", () => {
+  const workflow = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
+  const jobs = jobBlocks(workflow);
+  assert.deepEqual([...jobs.keys()], ["create-release", "publish-linux", "finalize-rollout"]);
+  const publish = jobs.get("publish-linux").join("\n");
+  assert.match(publish, /git rev-parse HEAD.*GITHUB_SHA/);
+  assert.match(publish, /id-token: write/);
+  assert.match(publish, /attestations: write/);
+  assert.match(publish, /actions\/attest-build-provenance@[a-f0-9]{40}/);
+  assert.match(publish, /release-checksums\.mjs.*SHA256SUMS-desktop-linux\.txt/);
+  assert.doesNotMatch(publish, /release\/\*\.(?:dmg|zip|exe)\b/);
+  for (const extension of ["AppImage", "deb", "rpm", "tar.gz"]) {
+    assert.ok(publish.includes(`release/*.${extension}`));
+  }
+  const steps = [
+    "git rev-parse HEAD",
+    "release-checksums.mjs",
+    "upload-release-assets.mjs",
+    "attest-build-provenance",
+  ];
+  const positions = steps.map((step) => publish.indexOf(step));
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual(
+    positions,
+    positions.toSorted((a, b) => a - b),
+  );
+
+  const ci = readFileSync(ciWorkflowPath, "utf8");
+  assert.match(ci, /Validate CI contracts[\s\S]*scripts\/release-checksums\.test\.mjs/);
+});
+
+test("desktop rollout validates the release tag before changing manifests", () => {
+  const jobs = jobBlocks(
+    readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8"),
+  );
+  for (const [name, nextStep] of [
+    ["publish-linux", "attest-build-provenance"],
+    ["finalize-rollout", "gh release delete-asset"],
+  ]) {
+    const source = jobs.get(name).join("\n");
+    assert.match(source, /git rev-parse --verify.*SOURCE_TAG/);
+    assert.ok(source.indexOf("git rev-parse --verify") < source.indexOf(nextStep));
   }
 });

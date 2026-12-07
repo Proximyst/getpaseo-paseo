@@ -46,7 +46,7 @@ depends=(
   'xdg-utils'
 )
 # Electron and electron-builder come from npm ci, not Arch's system Electron.
-makedepends=('git' 'nodejs>=22.13.0' 'npm' 'python')
+makedepends=('git' 'nodejs>=22.16.0' 'npm' 'python')
 optdepends=('git: Git repositories and worktrees')
 provides=("paseo=$pkgver" "paseo-desktop=$pkgver")
 conflicts=(

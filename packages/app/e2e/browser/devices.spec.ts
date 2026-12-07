@@ -1,3 +1,4 @@
+import { createHostClient } from "@getpaseo/client/node";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
@@ -22,6 +23,7 @@ import {
   expectTailscaleUpdateRequired,
   observeDaemonStatusPolling,
   openHostDevices,
+  openPairDeviceWaysSheet,
   openSetupDevicesStep,
   refreshTailscaleAvailability,
   slowConnectionToHost,
@@ -41,8 +43,13 @@ test("home and host settings do not offer relay pairing", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Pair a device" })).toHaveCount(0);
     await expect(page.getByTestId("host-page-pair-device-row")).toHaveCount(0);
     await openSettingsHostSection(page, daemon.serverId, "devices");
-    await expect(page.getByText("Tailscale", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Relay", exact: true })).toHaveCount(0);
+    await openPairDeviceWaysSheet(page);
+    const sheet = page.getByTestId("devices-pair-sheet");
+    await expect(sheet.getByText("Tailscale", { exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Relay", exact: true })).toHaveCount(0);
+    await expect(sheet.getByRole("img", { name: "Pairing QR code" })).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
 
     await openClientHostSettings(page, daemon.serverId);
     await page.getByTestId("client-host-add-route").click();
@@ -58,6 +65,47 @@ test("home and host settings do not offer relay pairing", async ({ page }) => {
   }
 });
 
+test("lists directly connected clients with their access scopes", async ({ page }) => {
+  const daemon = await startIsolatedHostDaemon("connected-clients");
+  const viewer = createHostClient(`127.0.0.1:${daemon.port}`, {
+    clientId: "cid_e2e_read_only_cli",
+    clientType: "cli",
+    appVersion: "0.18.1",
+    clientInfo: { name: "Test Workstation", platform: "linux" },
+    sessionPermissions: ["daemon.read", "workspace.read"],
+    reconnect: { enabled: false },
+  });
+  try {
+    await seedSavedSettingsHosts(page, [
+      { serverId: daemon.serverId, label: "Local host", endpoint: `127.0.0.1:${daemon.port}` },
+    ]);
+    await gotoAppShell(page);
+    await openSettings(page);
+    await openSettingsHostSection(page, daemon.serverId, "devices");
+    const card = page.getByTestId("devices-connected-clients-card");
+    const browserRow = card.getByRole("button", { name: /^Chrome on / });
+    await expect(browserRow).toBeVisible();
+    await expect(card.getByText("Full access", { exact: true }).first()).toBeVisible();
+    await browserRow.click();
+    await expect(browserRow).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByText("IP address", { exact: true })).toBeVisible();
+    await expect(card.getByText("127.0.0.1", { exact: true })).toBeVisible();
+    await expect(card.getByText("access.manage", { exact: true })).toHaveCount(0);
+
+    await viewer.connect();
+    const viewerRow = card.getByRole("button", { name: "Test Workstation", exact: true });
+    await expect(viewerRow).toBeVisible();
+    await expect(card.getByText("Read-only", { exact: true })).toBeVisible();
+    await viewerRow.click();
+    await expect(viewerRow).toHaveAttribute("aria-expanded", "true");
+    await expect(card.getByText("daemon.read", { exact: true })).toBeVisible();
+    await expect(card.getByText("workspace.read", { exact: true })).toBeVisible();
+  } finally {
+    await viewer.close();
+    await daemon.close();
+  }
+});
+
 test("asks for a host update when Tailscale controls are unavailable", async ({ page }) => {
   const daemon = await startIsolatedHostDaemon("devices-browser-old-host", {
     publishedVersion: "0.13.0-beta.2",
@@ -68,6 +116,7 @@ test("asks for a host update when Tailscale controls are unavailable", async ({ 
     await addDirectHostFromSettings(page, { host: "127.0.0.1", port: daemon.port });
     await selectSettingsHost(page, daemon.serverId);
     await openSettingsHostSection(page, daemon.serverId, "devices");
+    await openPairDeviceWaysSheet(page);
     await expectTailscaleUpdateRequired(page);
   } finally {
     await daemon.close();
@@ -80,7 +129,7 @@ test("turns Tailscale on and off from Devices, asking first over Tailscale", asy
 }, testInfo) => {
   test.skip(process.platform !== "linux", "Uses a second IPv4 loopback address");
   // The journey opens Devices or the setup six times, two of them over a slowed connection.
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   if (!baseURL) throw new Error("Expected the app base URL");
   const daemon = await startTailscaleTestDaemon(baseURL);
   try {

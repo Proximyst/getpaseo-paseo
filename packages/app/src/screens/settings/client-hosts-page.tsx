@@ -1,4 +1,6 @@
-import { Plus, Server, Trash2 } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
+import Server from "lucide-react-native/icons/server";
+import Trash2 from "lucide-react-native/icons/trash";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Text, View } from "react-native";
@@ -28,6 +30,7 @@ import {
   type HostConnectionDisplay,
 } from "@/hosts/connection-display";
 import { HostIconGlyph } from "@/hosts/host-icon-glyph";
+import { resolveHostRefusal } from "@/hosts/host-refusal";
 import { useHostMutations, useHostRuntimeSnapshot, useHosts } from "@/runtime/host-runtime";
 import { HostAppearanceSection } from "@/screens/settings/host-appearance-section";
 import { HostConnectionError } from "@/screens/settings/host-page";
@@ -116,7 +119,13 @@ function ClientHostListRow({
   if (status === "online") {
     summary = formatDaemonVersion(serverInfo?.version ?? null);
   } else if (status === "offline" || status === "error") {
-    summary = t("settings.about.offline");
+    summary = snapshot?.helloRejection
+      ? resolveHostRefusal({
+          rejection: snapshot.helloRejection,
+          hostName: host.label,
+          t,
+        }).shortStatus
+      : t("settings.about.offline");
   }
 
   const leading = useMemo(
@@ -336,7 +345,7 @@ function ClientHostRoutesSection({
               hosts={hosts}
               latencyMs={probe?.status === "available" ? probe.latencyMs : undefined}
               latencyLoading={!probe || probe.status === "pending"}
-              latencyError={probe?.status === "unavailable"}
+              latencyError={probe?.status === "unavailable" && !snapshot?.helloRejection}
               onRemove={handleRequestRemove}
             />
           );

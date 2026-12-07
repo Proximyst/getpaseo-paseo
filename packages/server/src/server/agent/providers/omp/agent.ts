@@ -47,6 +47,8 @@ import {
   type SteerActiveTurnOptions,
   type SteerResult,
   type ToolCallDetail,
+  type ConversationRewindCut,
+  RewindNotAppliedError,
 } from "../../agent-sdk-types.js";
 import type { AgentBackgroundWorkInput } from "../../background-work/index.js";
 import type { PaseoToolCatalog } from "../../tools/types.js";
@@ -54,7 +56,9 @@ import { importSessionFromPersistence } from "../../provider-session-import.js";
 import { runProviderRefreshActivity } from "../../provider-refresh-deadline.js";
 import { runProviderTurn } from "../provider-runner.js";
 import {
+  buildProviderUsageLaunch,
   checkProviderLaunchAvailable,
+  createProviderEnv,
   resolveProviderLaunch,
   type ProviderRuntimeSettings,
   type ResolvedProviderLaunch,
@@ -71,6 +75,8 @@ import {
 import {
   formatOmpVersionSupport,
   mergeOmpRuntimeSettings,
+  readOmpCommandProfile,
+  resolveOmpBlobDirectory,
   resolveOmpDiagnosticPaths,
   resolveOmpLaunchMode,
   resolveOmpProviderOptions,
@@ -95,7 +101,7 @@ import {
   isOmpBackgroundJobKillOutput,
   ompBackgroundJobKillCommand,
   parseOmpBackgroundWorkStatus,
-} from "./background-work-extension.js";
+} from "./integration-extension.js";
 import type { OmpRuntime, OmpRuntimeSession, OmpStartSessionInput } from "./runtime.js";
 import { OmpMcpBridge, type OmpBridgedToolIdentity } from "./mcp-bridge.js";
 import type {
@@ -118,10 +124,15 @@ import {
   type OmpTrackedToolCall,
 } from "./tool-call-detail.js";
 import { mapOmpAvailableCommandsUpdate, mapOmpRuntimeSlashCommands } from "./commands.js";
-import { readActiveOmpEntryChain, readOmpHistoryTodoState, streamOmpHistory } from "./history.js";
+import {
+  readActiveOmpEntryChain,
+  readOmpHistoryTodoState,
+  streamOmpHistoryWithTodos,
+} from "./history.js";
 import { mapOmpTodoReminderEvent, mapOmpTodoState, mapOmpTodoToolResult } from "./todo-mapper.js";
 import { mapOmpRuntimeEventToTimelineItem } from "./event-mapper.js";
 import { mapOmpAdvisorMessageToToolCall } from "./advisor-message.js";
+import { renderOmpToolResultImages, splitOmpToolResultImages } from "./tool-result-images.js";
 import { handleOmpHostToolRuntimeEvent, OmpHostToolRouter } from "./host-tools.js";
 import { OmpSubagentIndex } from "./subagent-index.js";
 import { OmpAdvisorIndex } from "./advisor-index.js";
@@ -237,6 +248,8 @@ interface StartTurnResult {
 
 interface OmpAgentSessionOptions {
   runtimeSession: OmpRuntimeSession;
+  runtimeSettings?: ProviderRuntimeSettings;
+  commandProfile?: string;
   hostTools?: OmpHostToolRouter;
   restartRuntime: (
     sessionFile: string | null,
@@ -567,6 +580,13 @@ function hasOmpFastMode(state: OmpSessionState): boolean {
   return typeof state.fastModeEnabled === "boolean" && typeof state.fastModeActive === "boolean";
 }
 
+const OMP_FAST_CONTROL = {
+  type: "toggle",
+  key: "fast_mode",
+  label: "Fast",
+  icon: "zap",
+} satisfies AgentOptionControl;
+
 function resolveThinkingOptionId(
   cachedThinkingOptionId: string | null,
   sessionThinkingLevel: OmpThinkingLevel | undefined,
@@ -684,6 +704,7 @@ class OmpHistorySession implements AgentSession {
     provider: AgentProvider,
     private readonly bridgedTools: ReadonlyMap<string, OmpBridgedToolIdentity>,
     private readonly logger: Logger,
+    private readonly blobDirectory?: string,
   ) {
     this.provider = provider;
     this.capabilities = config.config.launchProfile
@@ -708,16 +729,19 @@ class OmpHistorySession implements AgentSession {
   }
 
   async *streamHistory(): AsyncGenerator<AgentStreamEvent> {
-    yield* streamOmpHistory({
+    yield* streamOmpHistoryWithTodos({
       sessionFile: this.sessionFile,
       provider: this.provider,
       bridgedTools: this.bridgedTools,
       onAdvisorError: ({ file, error }) => {
         this.logger.debug({ err: error, file }, "OMP advisor transcript history failed");
       },
+      blobDirectory: this.blobDirectory,
+      readTodos: async () => {
+        const todo = await readOmpHistoryTodoState(this.sessionFile);
+        return todo ? [todo] : [];
+      },
     });
-    const todo = await readOmpHistoryTodoState(this.sessionFile);
-    if (todo) yield { type: "timeline", provider: this.provider, item: todo };
   }
 
   async getRuntimeInfo(): Promise<AgentRuntimeInfo> {
@@ -764,6 +788,7 @@ export class OmpAgentSession implements AgentSession {
   readonly capabilities: AgentCapabilityFlags;
 
   private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
+  private pendingOutput: Promise<void> | null = null;
   private readonly activeToolCalls = new Map<string, OmpTrackedToolCall>();
   private readonly pendingExtensionUiRequests = new Map<string, AgentPermissionRequest>();
   private readonly questionUi = new OmpQuestionUi();
@@ -830,12 +855,18 @@ export class OmpAgentSession implements AgentSession {
       provider: "omp",
       model: modelToId(this.state.model) ?? undefined,
       env,
+      launch: buildProviderUsageLaunch("omp", this.runtimeSettings, env),
       sessionKey: this.usageSessionKey,
     };
   }
 
+  private readonly runtimeSettings?: ProviderRuntimeSettings;
+  private readonly commandProfile?: string;
+
   constructor(options: OmpAgentSessionOptions) {
     this.runtimeSession = options.runtimeSession;
+    this.runtimeSettings = options.runtimeSettings;
+    this.commandProfile = options.commandProfile;
     this.hostTools = options.hostTools;
     this.canStopBackgroundJobs = options.canStopBackgroundJobs;
     this.restartRuntime = options.restartRuntime;
@@ -914,10 +945,7 @@ export class OmpAgentSession implements AgentSession {
     if (this.config.launchProfile || !hasOmpFastMode(this.state)) return [];
     return [
       {
-        type: "toggle",
-        key: "fast_mode",
-        label: "Fast",
-        icon: "zap",
+        ...OMP_FAST_CONTROL,
         ...(this.state.fastModeEnabled && !this.state.fastModeActive
           ? { description: OMP_FAST_INACTIVE_MESSAGE, tooltip: OMP_FAST_INACTIVE_MESSAGE }
           : {}),
@@ -1152,7 +1180,7 @@ export class OmpAgentSession implements AgentSession {
     this.advisorHistoryReaders += 1;
     try {
       await this.advisorRefresh;
-      const replay = yield* streamOmpHistory({
+      const replay = yield* streamOmpHistoryWithTodos({
         sessionFile: this.state.sessionFile,
         runtimeSession: this.runtimeSession,
         provider: this.provider,
@@ -1161,6 +1189,14 @@ export class OmpAgentSession implements AgentSession {
         onAdvisorError: ({ file, error }) => {
           this.logger.debug({ err: error, file }, "OMP advisor transcript history failed");
         },
+        blobDirectory: this.config.launchProfile
+          ? undefined
+          : await resolveOmpBlobDirectory({
+              env: this.runtimeSession.environment,
+              cwd: this.config.cwd,
+              commandProfile: this.commandProfile,
+            }),
+        readTodos: () => mapOmpTodoState(this.state),
       });
       this.lastReply ??= replay.lastReply;
       const stats = await this.runtimeSession.getSessionStats().catch((error: unknown) => {
@@ -1172,13 +1208,6 @@ export class OmpAgentSession implements AgentSession {
           type: "session_metrics_updated",
           provider: this.provider,
           metrics: ompSessionMetrics(stats, this.lastReply),
-        };
-      }
-      for (const item of mapOmpTodoState(this.state)) {
-        yield {
-          type: "timeline",
-          provider: this.provider,
-          item,
         };
       }
     } finally {
@@ -1425,7 +1454,10 @@ export class OmpAgentSession implements AgentSession {
 
   async interrupt(): Promise<void> {
     const turnId = this.activeTurnId;
-    await this.runtimeSession.abort();
+    const runtime = this.runtimeSession;
+    await runtime.abort(
+      () => turnId !== null && this.activeTurnId === turnId && this.runtimeSession === runtime,
+    );
     this.clearPendingExtensionUiRequests();
     if (turnId && this.activeTurnId === turnId) {
       this.usagePoller.stopTurn();
@@ -1439,19 +1471,24 @@ export class OmpAgentSession implements AgentSession {
     }
   }
 
-  async revertConversation(input: { messageId: string }): Promise<void> {
-    if (this.config.launchProfile)
-      throw new Error("Rewind is not available in pull request review");
+  async revertConversation(input: { messageId: string }): Promise<ConversationRewindCut> {
+    if (this.config.launchProfile) {
+      throw new RewindNotAppliedError("Rewind is not available in pull request review");
+    }
     if (this.activeTurnId) {
-      throw new Error("Cannot rewind the OMP conversation while a turn is active");
+      throw new RewindNotAppliedError("Cannot rewind the OMP conversation while a turn is active");
     }
     const target = input.messageId.trim();
     if (!target) {
-      throw new Error("OMP rewind requires a user message id");
+      throw new RewindNotAppliedError("OMP rewind requires a user message id");
     }
+    // A failed branch call may still have moved the session, so its error is left unknown.
     await this.runtimeSession.branch(target);
-    await this.refreshState();
     this.activeToolCalls.clear();
+    await this.refreshState().catch((error: unknown) => {
+      this.logger.warn({ err: error }, "OMP rewound the conversation but failed to refresh state");
+    });
+    return { kind: "at_target" };
   }
 
   async canStopRuntime(): Promise<boolean> {
@@ -1482,6 +1519,8 @@ export class OmpAgentSession implements AgentSession {
     try {
       await this.runtimeSession.close();
     } finally {
+      // The manager can drain only events that the provider has published.
+      await this.pendingOutput;
       await this.hostTools?.close();
       this.clearOmpSessionState();
     }
@@ -1620,9 +1659,32 @@ export class OmpAgentSession implements AgentSession {
   }
 
   private emit(event: AgentStreamEvent): void {
+    if (this.pendingOutput) {
+      this.emitAsync(async () => [event]);
+      return;
+    }
+    this.publish(event);
+  }
+
+  private publish(event: AgentStreamEvent): void {
     for (const subscriber of this.subscribers) {
       subscriber(event);
     }
+  }
+
+  // Keep later timeline events behind the image while it is written to disk.
+  private emitAsync(render: () => Promise<AgentStreamEvent[]>): void {
+    const pending = (this.pendingOutput ?? Promise.resolve())
+      .then(render)
+      .then((events) => {
+        for (const event of events) this.publish(event);
+        return undefined;
+      })
+      .catch((err: unknown) => this.logger.error({ err }, "OMP output rendering failed"));
+    this.pendingOutput = pending;
+    void pending.finally(() => {
+      if (this.pendingOutput === pending) this.pendingOutput = null;
+    });
   }
 
   private currentTurnIdForEvent(): string | undefined {
@@ -2072,9 +2134,8 @@ export class OmpAgentSession implements AgentSession {
     }
     if (event.type === "subagent_event") {
       const payload = (event as Extract<OmpRuntimeEvent, { type: "subagent_event" }>).payload;
-      for (const mapped of this.subagentIndex.handleEvent(this.runtimeSession, payload)) {
-        this.emit(mapped);
-      }
+      const events = this.subagentIndex.handleEvent(this.runtimeSession, payload);
+      this.emitAsync(() => events);
       return true;
     }
     return false;
@@ -2178,7 +2239,7 @@ export class OmpAgentSession implements AgentSession {
       return;
     }
     if (isProcessExitEvent(event)) {
-      this.handleProcessExit(event.error);
+      this.handleProcessExit(event.error, event.stopTimedOut === true);
       return;
     }
     if (event.type === "command_output") {
@@ -2228,7 +2289,7 @@ export class OmpAgentSession implements AgentSession {
     this.logger.debug({ event }, "Dropped unknown OMP runtime event");
   }
 
-  private handleProcessExit(error: string): void {
+  private handleProcessExit(error: string, stopped = false): void {
     this.runtimeDead = true;
     void this.hostTools?.close();
     this.usagePoller.stopTurn();
@@ -2238,18 +2299,17 @@ export class OmpAgentSession implements AgentSession {
       this.activeAssistantMessageId = null;
       this.terminalizeActiveWork();
       this.subagentIndex.clear(this.runtimeSession);
-      this.emit({ type: "turn_failed", provider: this.provider, error });
+      if (!stopped) this.emit({ type: "turn_failed", provider: this.provider, error });
       return;
     }
     const turnId = this.activeTurnId;
     this.resetActiveTurn({ terminalizeWork: true, turnId });
     this.subagentIndex.clear(this.runtimeSession);
-    this.emit({
-      type: "turn_failed",
-      provider: this.provider,
-      turnId,
-      error,
-    });
+    this.emit(
+      stopped
+        ? { type: "turn_canceled", provider: this.provider, turnId, reason: "interrupted" }
+        : { type: "turn_failed", provider: this.provider, turnId, error },
+    );
   }
 
   private handleAgentEnd(
@@ -2335,7 +2395,9 @@ export class OmpAgentSession implements AgentSession {
           return;
         }
 
-        const partialResult = parseToolResult(event.partialResult);
+        const { result: partialResult } = splitOmpToolResultImages(
+          parseToolResult(event.partialResult),
+        );
         this.emitToolCallEvent(event.toolCallId, toolCall, "running", partialResult, null);
         return;
       }
@@ -2366,11 +2428,14 @@ export class OmpAgentSession implements AgentSession {
 
     this.questionUi.finish(event.toolName);
 
-    const result = parseToolResult(event.result);
+    const { images, result } = splitOmpToolResultImages(parseToolResult(event.result));
     const failed = isOmpToolFailure(toolCall, result, Boolean(event.isError));
     const error = failed ? toolFailureMessage(result) : null;
     const status = failed ? "failed" : "completed";
     this.emitToolCallEvent(event.toolCallId, toolCall, status, result, error);
+    if (images.length > 0) {
+      this.emitAsync(() => renderOmpToolResultImages({ images, provider: this.provider, turnId }));
+    }
     if (event.toolName === "task") {
       this.subagentCardTracker.delete(event.toolCallId);
     }
@@ -2779,6 +2844,14 @@ export class OmpAgentClient implements AgentClient {
     this.runtime = options.runtime;
   }
 
+  async resolveUsageLaunch() {
+    return buildProviderUsageLaunch(
+      "omp",
+      this.runtimeSettings,
+      createProviderEnv({ baseEnv: process.env, runtimeSettings: this.runtimeSettings }),
+    );
+  }
+
   private async configureNativePaseoTools(
     runtimeSession: OmpRuntimeSession,
     catalog: PaseoToolCatalog | undefined,
@@ -2858,6 +2931,8 @@ export class OmpAgentClient implements AgentClient {
       );
       return new OmpAgentSession({
         runtimeSession,
+        runtimeSettings: this.runtimeSettings,
+        commandProfile: readOmpCommandProfile(this.runtimeSettings?.command),
         hostTools,
         restartRuntime: this.buildRestartRuntime(startInput, config, launchContext),
         config,
@@ -2890,39 +2965,20 @@ export class OmpAgentClient implements AgentClient {
 
     const persistenceMetadata = parsePersistenceMetadata(handle.metadata);
     const resumeConfig = buildResumeConfig(persistenceMetadata, overrides, this.provider);
-    const metadata = handle.metadata;
-    const savedReview = metadata?.launchProfile === "pull-request-review";
+    const savedReview = handle.metadata?.launchProfile === "pull-request-review";
     if (savedReview !== (await isReviewSessionFile(sessionFile))) {
       throw new Error(
         "An OMP review session can only resume as its original isolated review agent",
       );
     }
     if (savedReview) {
-      const config: AgentSessionConfig = {
-        provider: this.provider,
-        cwd: persistenceMetadata.cwd ?? "",
-        model: resumeConfig.model,
-        thinkingOptionId: resumeConfig.thinkingOptionId,
-        modeId: OMP_REVIEW_MODE.id,
-        launchProfile: "pull-request-review",
-        reviewHeadSha:
-          typeof metadata?.reviewHeadSha === "string" ? metadata.reviewHeadSha : undefined,
-        reviewBaseSha:
-          typeof metadata?.reviewBaseSha === "string" ? metadata.reviewBaseSha : undefined,
-      };
-      readReviewCommits(config);
-      const reviewSessionFile = await resolveReviewSessionFile(sessionFile, handle.sessionId);
-      if (options?.purpose !== "history") {
-        return this.openReviewSession(config, { file: reviewSessionFile, id: handle.sessionId });
-      }
-      return new OmpHistorySession(
+      return this.resumeReviewSession({
         handle,
-        { ...resumeConfig, cwd: config.cwd, modeId: config.modeId, config },
-        reviewSessionFile,
-        this.provider,
-        new Map(),
-        this.logger,
-      );
+        sessionFile,
+        resumeConfig,
+        savedCwd: persistenceMetadata.cwd,
+        purpose: options?.purpose,
+      });
     }
     if (overrides?.launchProfile) {
       throw new Error("An OMP review session cannot be created by overriding a resume handle");
@@ -2936,6 +2992,11 @@ export class OmpAgentClient implements AgentClient {
         this.provider,
         persistenceMetadata.bridgedTools,
         this.logger,
+        await resolveOmpBlobDirectory({
+          env: { ...process.env, ...this.runtimeSettings?.env, ...launchContext?.env },
+          cwd: resumeConfig.config.cwd,
+          commandProfile: readOmpCommandProfile(this.runtimeSettings?.command),
+        }),
       );
     }
     assertOmpInteractiveSessionFile(sessionFile);
@@ -2969,6 +3030,8 @@ export class OmpAgentClient implements AgentClient {
       const initialState = await this.restoreFastMode(runtimeSession, config, resumedState);
       return new OmpAgentSession({
         runtimeSession,
+        runtimeSettings: this.runtimeSettings,
+        commandProfile: readOmpCommandProfile(this.runtimeSettings?.command),
         hostTools,
         restartRuntime: this.buildRestartRuntime(startInput, config, launchContext),
         config,
@@ -2987,6 +3050,42 @@ export class OmpAgentClient implements AgentClient {
       await runtimeSession.close().catch(() => undefined);
       throw error;
     }
+  }
+
+  private async resumeReviewSession(input: {
+    handle: AgentPersistenceHandle;
+    sessionFile: string;
+    resumeConfig: OmpResumeConfig;
+    savedCwd: string | undefined;
+    purpose: AgentResumeSessionOptions["purpose"] | undefined;
+  }): Promise<AgentSession> {
+    const { handle, sessionFile, resumeConfig, savedCwd, purpose } = input;
+    const metadata = handle.metadata;
+    const config: AgentSessionConfig = {
+      provider: this.provider,
+      cwd: savedCwd ?? "",
+      model: resumeConfig.model,
+      thinkingOptionId: resumeConfig.thinkingOptionId,
+      modeId: OMP_REVIEW_MODE.id,
+      launchProfile: "pull-request-review",
+      reviewHeadSha:
+        typeof metadata?.reviewHeadSha === "string" ? metadata.reviewHeadSha : undefined,
+      reviewBaseSha:
+        typeof metadata?.reviewBaseSha === "string" ? metadata.reviewBaseSha : undefined,
+    };
+    readReviewCommits(config);
+    const reviewSessionFile = await resolveReviewSessionFile(sessionFile, handle.sessionId);
+    if (purpose !== "history") {
+      return this.openReviewSession(config, { file: reviewSessionFile, id: handle.sessionId });
+    }
+    return new OmpHistorySession(
+      handle,
+      { ...resumeConfig, cwd: config.cwd, modeId: config.modeId, config },
+      reviewSessionFile,
+      this.provider,
+      new Map(),
+      this.logger,
+    );
   }
 
   private async resolveReviewCommand(): Promise<[string, ...string[]]> {
@@ -3208,7 +3307,27 @@ export class OmpAgentClient implements AgentClient {
   }
 
   async listControls(config: AgentSessionConfig): Promise<AgentDraftControls> {
-    return { controls: [], options: config.providerOptions ?? {} };
+    const options = config.providerOptions ?? {};
+    const launchMode = this.resolveLaunchMode(config.modeId, options);
+    const probe = await this.resolveRuntime(options).startSession({
+      cwd: config.cwd,
+      protocolMode: "rpc-ui",
+      model: config.model,
+      modeId: launchMode.modeId,
+      noSession: true,
+      extraArgs: [...launchMode.extraArgs, "--no-skills", "--no-title"],
+    });
+    try {
+      const state = await probe.getState();
+      if (!hasOmpFastMode(state)) return { controls: [], options };
+
+      return {
+        controls: [OMP_FAST_CONTROL],
+        options: { fast_mode: state.fastModeEnabled, ...options },
+      };
+    } finally {
+      await probe.close();
+    }
   }
 
   async listImportableSessions(

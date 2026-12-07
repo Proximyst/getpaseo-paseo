@@ -4,8 +4,17 @@ import test from "node:test";
 import {
   PUBLISH_WORKSPACES,
   getNpmStdio,
-  publishReleasePackages,
+  publishReleasePackages as publish,
 } from "./publish-release-packages.mjs";
+
+function publishReleasePackages(options, deps = {}) {
+  return publish(options, {
+    ...deps,
+    checkVersion:
+      deps.checkVersion ??
+      ((pkg, version) => deps.runNpm(["view", `${pkg}@${version}`, "version", "--json"])),
+  });
+}
 
 const noSleep = () => Promise.resolve();
 
@@ -76,6 +85,7 @@ test("skips already-published packages cleanly so partial failures can be rerun"
     {
       sleep: noSleep,
       runNpm(args) {
+        if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
         if (args[0] === "view" && args[2] === "version") {
           return published.has(args[1])
             ? ok(JSON.stringify("0.17.0-beta.2"))
@@ -113,6 +123,7 @@ test("retries transient publish errors, waits for delayed registry propagation, 
     {
       sleep: noSleep,
       runNpm(args) {
+        if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
         if (args[0] === "view" && args[2] === "version") {
           const spec = args[1];
           if (!published.has(spec)) {
@@ -168,6 +179,7 @@ test("does not retry deterministic npm auth errors", async () => {
         {
           sleep: noSleep,
           runNpm(args) {
+            if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
             if (args[0] === "view") {
               return fail("npm error code E404");
             }
@@ -205,7 +217,7 @@ test("leaves beta dist-tag untouched when a stable hotfix is older than the acti
           return ok();
         }
         if (args[0] === "view" && args[2] === "dist-tags") {
-          return ok(JSON.stringify({ latest: "0.16.2", beta: "0.17.0-beta.1" }));
+          return ok(JSON.stringify([{ latest: "0.16.2", beta: "0.17.0-beta.1" }]));
         }
         throw new Error(`Unexpected npm args: ${args.join(" ")}`);
       },
@@ -256,6 +268,7 @@ test("dry-run skips registry queries, propagation polling, and dist-tag sync", a
   for (const args of calls) {
     assert.equal(args[0], "publish");
     assert.ok(args.includes("--dry-run"));
+    assert.ok(args.includes("--force"));
   }
 });
 
@@ -315,4 +328,182 @@ test("marks publish and dist-tag invocations interactive and forwards --otp when
       assert.ok(entry.args.includes("--otp=123456"));
     }
   }
+});
+
+test("refuses an older beta retry before it can move any newer beta tag backward", async () => {
+  const calls = [];
+  await assert.rejects(
+    () =>
+      publishReleasePackages(
+        { version: "0.17.0-beta.1", beta: true },
+        {
+          sleep: noSleep,
+          runNpm(args) {
+            calls.push(args);
+            if (args[0] === "view" && args[2] === "dist-tags")
+              return ok(
+                JSON.stringify([
+                  { beta: args[1] === "@getpaseo/client" ? "0.17.0-beta.2" : "0.17.0-beta.1" },
+                ]),
+              );
+            throw new Error("must not publish");
+          },
+        },
+      ),
+    /newer.*beta/i,
+  );
+  assert.ok(calls.every((args) => args[0] === "view"));
+});
+
+test("publishes the whole wave before checking visibility through extended lag", async () => {
+  const published = new Set();
+  const checks = new Map();
+  await publishReleasePackages(
+    { version: "0.17.0-beta.2", beta: true },
+    {
+      sleep: noSleep,
+      runNpm(args) {
+        if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
+        if (args[0] === "publish") {
+          published.add(args[1].slice(12));
+          return ok();
+        }
+        if (args[0] === "view") {
+          if (published.size < PUBLISH_WORKSPACES.length) return fail("E404");
+          const count = (checks.get(args[1]) ?? 0) + 1;
+          checks.set(args[1], count);
+          return count > 15 ? ok(JSON.stringify("0.17.0-beta.2")) : fail("E404");
+        }
+        throw new Error("unexpected call");
+      },
+    },
+  );
+  assert.equal(published.size, PUBLISH_WORKSPACES.length);
+  assert.equal(checks.size, PUBLISH_WORKSPACES.length);
+});
+
+test("surfaces successful publish and dist-tag notices and retries indexing errors", async () => {
+  const published = new Set();
+  const attempts = new Map();
+  let stderr = "";
+  await publishReleasePackages(
+    { version: "0.17.0" },
+    {
+      sleep: noSleep,
+      writeStderr: (chunk) => {
+        stderr += chunk;
+      },
+      runNpm(args) {
+        if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
+        if (args[0] === "view") return published.has(args[1]) ? ok('"0.17.0"') : fail("E404");
+        if (args[0] === "publish") {
+          published.add(`${args[1].slice(12)}@0.17.0`);
+          return { ...ok(), stderr: "Package published\n" };
+        }
+        const count = (attempts.get(args[2]) ?? 0) + 1;
+        attempts.set(args[2], count);
+        if (count < 3) return fail(count === 1 ? "E404" : "E409");
+        return { ...ok(), stderr: "dist-tag notice\n" };
+      },
+    },
+  );
+  assert.match(stderr, /Package published/);
+  assert.match(stderr, /dist-tag notice/);
+  assert.deepEqual([...attempts.values()], Array(PUBLISH_WORKSPACES.length).fill(3));
+});
+
+test("final visibility checks run concurrently and exhaust the configured window", async () => {
+  let published = 0;
+  let checks = 0;
+  let sleeps = 0;
+  await assert.rejects(
+    () =>
+      publishReleasePackages(
+        { version: "0.17.0-beta.2", beta: true },
+        {
+          visibilityAttempts: 4,
+          sleep: async () => {
+            sleeps++;
+          },
+          checkVersion: async () => {
+            if (published === PUBLISH_WORKSPACES.length) checks++;
+            return fail("E404");
+          },
+          runNpm(args) {
+            if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
+            assert.equal(args[0], "publish");
+            published++;
+            return ok();
+          },
+        },
+      ),
+    /did not become visible/,
+  );
+  assert.equal(published, PUBLISH_WORKSPACES.length);
+  assert.equal(checks, PUBLISH_WORKSPACES.length * 4);
+  assert.equal(sleeps, PUBLISH_WORKSPACES.length * 3);
+});
+
+test("visibility timeout includes time spent in registry requests", async () => {
+  let time = 0;
+  let published = 0;
+  let checks = 0;
+  await assert.rejects(
+    () =>
+      publishReleasePackages(
+        { version: "0.17.0-beta.2", beta: true },
+        {
+          now: () => time,
+          sleep: async (ms) => {
+            time += ms;
+          },
+          visibilityTimeoutMs: 600_000,
+          checkVersion: async (pkg, version) => {
+            if (published < PUBLISH_WORKSPACES.length) return fail("E404");
+            if (pkg !== "@getpaseo/highlight") return ok(JSON.stringify(version));
+            checks++;
+            time += 15_000;
+            return fail("ETIMEDOUT");
+          },
+          runNpm(args) {
+            if (args[0] === "view" && args[2] === "dist-tags") return ok("{}");
+            assert.equal(args[0], "publish");
+            published++;
+            return ok();
+          },
+        },
+      ),
+    /visibility timeout/,
+  );
+  assert.ok(time <= 615_000);
+  assert.ok(checks > 0 && checks < 121);
+});
+
+test("dist-tag retry deadline includes time spent in npm", async () => {
+  let time = 0;
+  let attempts = 0;
+  await assert.rejects(
+    () =>
+      publishReleasePackages(
+        { version: "0.17.0" },
+        {
+          now: () => time,
+          sleep: async (ms) => {
+            time += ms;
+          },
+          checkVersion: async () => fail("E404"),
+          runNpm(args, options) {
+            if (args[0] === "view") return ok("{}");
+            if (args[0] === "publish") return ok();
+            attempts++;
+            assert.ok(options.timeout <= 600_000 - time);
+            time += Math.min(75_000, options.timeout);
+            return fail("E503");
+          },
+        },
+      ),
+    /Failed to move beta dist-tag/,
+  );
+  assert.ok(attempts < 121);
+  assert.equal(time, 600_000);
 });

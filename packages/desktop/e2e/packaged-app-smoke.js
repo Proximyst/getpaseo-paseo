@@ -62,47 +62,18 @@ function assertExecutable(filePath, label) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`${label} does not exist: ${filePath}`);
   }
-  if (process.platform !== "win32") {
-    fs.accessSync(filePath, fs.constants.X_OK);
-  }
+  fs.accessSync(filePath, fs.constants.X_OK);
 }
 
 function getExecutablePath(appPath) {
-  if (process.platform === "darwin") {
-    return path.join(appPath, "Contents", "MacOS", EXECUTABLE_NAME);
-  }
-
-  if (process.platform === "win32") {
-    return path.join(appPath, `${EXECUTABLE_NAME}.exe`);
-  }
-
   return path.join(appPath, EXECUTABLE_NAME);
 }
 
 function getCliShimPath(appPath) {
-  if (process.platform === "darwin") {
-    return path.join(appPath, "Contents", "Resources", "bin", "paseo");
-  }
-
-  if (process.platform === "win32") {
-    return path.join(appPath, "resources", "bin", "paseo.cmd");
-  }
-
   return path.join(appPath, "resources", "bin", "paseo");
 }
 
-function getMacMainExecutablePath(appPath) {
-  return path.join(appPath, "Contents", "MacOS", EXECUTABLE_NAME);
-}
-
 function getLaunchCommand(executablePath, args) {
-  if (process.platform !== "linux") {
-    return {
-      command: executablePath,
-      args,
-    };
-  }
-
   return {
     command: "xvfb-run",
     args: ["-a", "--server-args=-screen 0 1280x800x24", executablePath, ...args],
@@ -114,35 +85,14 @@ function shellQuote(value) {
 }
 
 function shellQuoteCliArg(value) {
-  if (process.platform === "win32") {
-    return `"${String(value).replace(/"/g, '""')}"`;
-  }
-
   return shellQuote(String(value));
 }
 
 function getTerminalHookSmokeCommand(marker) {
-  if (process.platform === "win32") {
-    const script = [
-      "& $env:PASEO_HOOK_CLI hooks codex Stop",
-      "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
-      `Write-Output '${marker}'`,
-    ].join("; ");
-    const encodedScript = Buffer.from(script, "utf16le").toString("base64");
-    return `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encodedScript}`;
-  }
-
   return `"$PASEO_HOOK_CLI" hooks codex Stop && echo ${marker}`;
 }
 
 function getShellCommand(script) {
-  if (process.platform === "win32") {
-    return {
-      command: "cmd.exe",
-      args: ["/d", "/c", script],
-    };
-  }
-
   return {
     command: "/bin/sh",
     args: ["-lc", script],
@@ -221,83 +171,11 @@ async function waitForFile(filePath, label) {
   throw new Error(`Timed out waiting for ${label}: ${filePath}`);
 }
 
-async function waitForChildPids(parentPid) {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    const childPids = listChildPids(parentPid);
-    if (childPids.length > 0) {
-      return childPids;
-    }
-    await delay(250);
-  }
-  throw new Error(`Timed out waiting for daemon worker child of supervisor PID ${parentPid}`);
-}
-
-function listChildPids(parentPid) {
-  const result = spawnSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    throw new Error(`ps failed while listing child processes: ${result.stderr.trim()}`);
-  }
-
-  const children = [];
-  for (const line of result.stdout.split(/\r?\n/)) {
-    const [pidText, ppidText] = line.trim().split(/\s+/);
-    const pid = Number(pidText);
-    const ppid = Number(ppidText);
-    if (Number.isInteger(pid) && ppid === parentPid) {
-      children.push(pid);
-    }
-  }
-  return children;
-}
-
-function listDarwinTextExecutables(pid) {
-  const result = spawnSync("lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"], {
-    encoding: "utf8",
-  });
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    throw new Error(
-      `lsof failed while inspecting PID ${pid}: ${
-        result.stderr.trim() || result.stdout.trim() || "<empty>"
-      }`,
-    );
-  }
-
-  return result.stdout
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith("n"))
-    .map((line) => line.slice(1));
-}
-
-function assertDarwinProcessDoesNotUseMainAppExecutable({ appPath, pid, label }) {
-  const mainExecutablePath = getMacMainExecutablePath(appPath);
-  assertExecutable(mainExecutablePath, "Packaged app executable");
-
-  const textExecutables = listDarwinTextExecutables(pid);
-  if (textExecutables.includes(mainExecutablePath)) {
-    throw new Error(
-      `${label} PID ${pid} launched through the main app executable ${mainExecutablePath}.\nText executables:\n${textExecutables.join(
-        "\n",
-      )}`,
-    );
-  }
-}
-
 function readIfExists(filePath) {
   return fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : null;
 }
 
 function captureProcessList() {
-  if (process.platform === "win32") {
-    return null;
-  }
-
   const result = spawnSync("ps", ["-axo", "pid,ppid,%cpu,%mem,rss,state,comm,args"], {
     encoding: "utf8",
     timeout: 10_000,
@@ -309,59 +187,6 @@ function captureProcessList() {
     return `<ps exited ${result.status}: ${result.stderr.trim() || "<empty>"}>`;
   }
   return result.stdout.trim();
-}
-
-function captureVmStat() {
-  if (process.platform !== "darwin") {
-    return null;
-  }
-
-  const result = spawnSync("vm_stat", [], {
-    encoding: "utf8",
-    timeout: 10_000,
-  });
-  if (result.error) {
-    return `<vm_stat error: ${result.error.message}>`;
-  }
-  if (result.status !== 0) {
-    return `<vm_stat exited ${result.status}: ${result.stderr.trim() || "<empty>"}>`;
-  }
-  return result.stdout.trim();
-}
-
-function extractPaseoElectronPids(processList) {
-  if (!processList) {
-    return [];
-  }
-
-  const pids = [];
-  for (const line of processList.split(/\r?\n/).slice(1)) {
-    if (!line.includes("Paseo.app/Contents/")) {
-      continue;
-    }
-    const match = line.trim().match(/^(\d+)\s+/);
-    if (match) {
-      pids.push(Number(match[1]));
-    }
-  }
-  return pids.slice(0, 6);
-}
-
-function captureDarwinSamples(artifactDir, processList) {
-  if (process.platform !== "darwin") {
-    return;
-  }
-
-  for (const pid of extractPaseoElectronPids(processList)) {
-    const result = spawnSync("sample", [String(pid), "1"], {
-      encoding: "utf8",
-      timeout: 10_000,
-    });
-    const output = result.error
-      ? `<sample error for pid ${pid}: ${result.error.message}>`
-      : [result.stdout, result.stderr].filter(Boolean).join("\n");
-    fs.writeFileSync(path.join(artifactDir, `sample-${pid}.txt`), `${output}\n`);
-  }
 }
 
 function filterRelevantProcesses(processList) {
@@ -391,14 +216,7 @@ function raceWithTimeout(promise, timeoutMs, label) {
   });
 }
 
-function formatLogs({
-  stdout,
-  stderr,
-  userData,
-  daemonHome,
-  processList = captureProcessList(),
-  vmStat = captureVmStat(),
-}) {
+function formatLogs({ stdout, stderr, userData, daemonHome, processList = captureProcessList() }) {
   const desktopLog = readIfExists(path.join(userData, "logs", "main.log"));
   const daemonLog = readIfExists(path.join(daemonHome, "daemon.log"));
   const relevantProcesses = filterRelevantProcesses(processList);
@@ -408,7 +226,6 @@ function formatLogs({
     `Desktop log:\n${desktopLog?.trim() || "<missing>"}`,
     `Daemon log:\n${daemonLog?.trim() || "<missing>"}`,
     `Live processes (paseo|node):\n${relevantProcesses || "<unavailable>"}`,
-    ...(vmStat !== null ? [`vm_stat:\n${vmStat}`] : []),
   ].join("\n\n");
 }
 
@@ -419,7 +236,6 @@ async function writeSmokeArtifacts({ page, stdout, stderr, userData, daemonHome,
   }
 
   const processList = captureProcessList();
-  const vmStat = captureVmStat();
   fs.mkdirSync(artifactDir, { recursive: true });
   fs.writeFileSync(
     path.join(artifactDir, error ? "failure.txt" : "success.txt"),
@@ -430,19 +246,12 @@ async function writeSmokeArtifacts({ page, stdout, stderr, userData, daemonHome,
         userData,
         daemonHome,
         processList,
-        vmStat,
       },
     )}\n`,
   );
 
   if (processList !== null) {
     fs.writeFileSync(path.join(artifactDir, "ps.txt"), `${processList}\n`);
-  }
-  if (vmStat !== null) {
-    fs.writeFileSync(path.join(artifactDir, "vm_stat.txt"), `${vmStat}\n`);
-  }
-  if (error) {
-    captureDarwinSamples(artifactDir, processList);
   }
   const desktopLog = readIfExists(path.join(userData, "logs", "main.log"));
   if (desktopLog !== null) {
@@ -486,11 +295,6 @@ function isRunning(child) {
 
 function terminateChild(child, signal = "SIGTERM") {
   if (!isRunning(child)) {
-    return;
-  }
-
-  if (process.platform === "win32" && child.pid) {
-    spawnSync("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
     return;
   }
 
@@ -685,10 +489,9 @@ function runShellCommand({ script, env, label }) {
     let settled = false;
     const shell = getShellCommand(script);
     const child = spawn(shell.command, shell.args, {
-      detached: process.platform !== "win32",
+      detached: true,
       env,
       stdio: ["ignore", "pipe", "pipe"],
-      windowsVerbatimArguments: process.platform === "win32",
     });
     const stdout = [];
     const stderr = [];
@@ -741,10 +544,6 @@ function runShellCommand({ script, env, label }) {
 
 function getCliShimScript(cliShimPath, args) {
   const commandArgs = args.map(shellQuoteCliArg).join(" ");
-  if (process.platform === "win32") {
-    return `call "${cliShimPath}" ${commandArgs}`;
-  }
-
   return `${shellQuote(cliShimPath)} ${commandArgs}`;
 }
 
@@ -809,22 +608,6 @@ async function smokeColdCliDaemonStart({ appPath }) {
     const pidInfo = JSON.parse(await waitForFile(pidPath, "cold CLI daemon pid file"));
     if (!pidInfo || typeof pidInfo.pid !== "number") {
       throw new Error(`Cold CLI daemon wrote invalid pid file: ${JSON.stringify(pidInfo)}`);
-    }
-
-    if (process.platform === "darwin") {
-      assertDarwinProcessDoesNotUseMainAppExecutable({
-        appPath,
-        pid: pidInfo.pid,
-        label: "Cold CLI daemon supervisor",
-      });
-      const childPids = await waitForChildPids(pidInfo.pid);
-      for (const childPid of childPids) {
-        assertDarwinProcessDoesNotUseMainAppExecutable({
-          appPath,
-          pid: childPid,
-          label: "Cold CLI daemon worker",
-        });
-      }
     }
   } finally {
     if (fs.existsSync(pidPath)) {
@@ -934,6 +717,27 @@ async function stopCliDaemon({ appPath, env }) {
   });
 }
 
+async function expectPageDownKeepsWorkspaceAligned(page) {
+  const composer = page.getByRole("textbox", { name: "Message agent..." });
+  const newTab = page.getByRole("button", { name: "New tab", exact: true });
+  await composer.fill("Keep the workspace in place");
+  await composer.press("ArrowLeft");
+  const before = await newTab.boundingBox();
+  assert.ok(before, "Workspace tab controls are visible before Page Down");
+
+  await composer.press("PageDown");
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+
+  const after = await newTab.boundingBox();
+  assert.ok(after, "Workspace tab controls are visible after Page Down");
+  assert.equal(after.x, before.x, "Page Down in the chat draft keeps the workspace aligned");
+}
+
 async function openSmokeWorkspace({ appPath, env, page, daemonHome }) {
   const projectPath = path.join(daemonHome, "sandbox-smoke-project");
   fs.mkdirSync(projectPath);
@@ -961,7 +765,7 @@ async function openSmokeWorkspace({ appPath, env, page, daemonHome }) {
   await page.getByRole("button", { name: "Sandbox smoke workspace", exact: true }).click();
   await page.waitForURL((url) => url.pathname.endsWith(`/workspace/${workspace.workspaceId}`));
   await page.getByRole("button", { name: "Agent", exact: true }).click();
-  await page.getByRole("textbox", { name: "Message agent..." }).click();
+  await expectPageDownKeepsWorkspaceAligned(page);
   console.log(`Packaged desktop smoke: renderer opened workspace ${workspace.workspaceId}`);
 }
 
@@ -1024,6 +828,9 @@ async function smokePackagedDesktopApp({
   launchArgs = [],
   expectedSandbox,
 }) {
+  if (process.platform !== "linux") {
+    throw new Error("Packaged desktop smoke is only supported on Linux");
+  }
   assertExecutable(executablePath, "Packaged app executable");
   assertLinuxDesktopIdentity(appPath);
   await smokeColdCliDaemonStart({ appPath });
@@ -1052,7 +859,7 @@ async function smokePackagedDesktopApp({
   const launch = getLaunchCommand(executablePath, launchArgs);
   console.log(`Packaged desktop smoke: launching ${launch.command} ${launch.args.join(" ")}`);
   const child = spawn(launch.command, launch.args, {
-    detached: process.platform !== "win32",
+    detached: true,
     env,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -1147,7 +954,7 @@ if (require.main === module) {
   const appIndex = process.argv.indexOf("--app");
   const appPath = appIndex >= 0 ? process.argv[appIndex + 1] : null;
   if (!appPath) {
-    process.stderr.write("Usage: node smoke-packaged-desktop-app.js --app <Paseo.app>\n");
+    process.stderr.write("Usage: node packaged-app-smoke.js --app <Linux app directory>\n");
     process.exit(2);
   }
 

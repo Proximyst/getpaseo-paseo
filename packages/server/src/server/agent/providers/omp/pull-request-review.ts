@@ -447,6 +447,9 @@ export function createReviewToolCatalog(repo: ReviewRepository): PaseoToolCatalo
     tools.set(name, {
       name,
       description,
+      group: "changeRequests",
+      scope: "agent",
+      permission: "workspace.read",
       inputSchema,
       handler: (input) => execute(inputSchema.parse(input)),
     });

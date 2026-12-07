@@ -12,7 +12,7 @@ This fork does not support Docker deployment, native iOS/Android apps or their s
 
 ## Retained upstream relay threat model
 
-The shared [relay endpoint security notes](docs/relay-endpoint-security.md) document the retained upstream protocol, including Noise `NK` and the legacy NaCl mode. They are reference material, not an available transport or a security guarantee for direct connections. This fork does not enable relay connections or issue relay pairing offers.
+The [relay endpoint security notes](docs/relay-endpoint-security.md) document the retained upstream protocol: Noise `NK` records, the legacy NaCl mode, and negotiation. They are reference material, not an available transport or a security guarantee for direct connections. This fork does not enable relay connections, accept relay pairing links, or issue relay pairing offers.
 
 ## Local daemon trust boundary
 
@@ -22,7 +22,19 @@ The daemon supports an optional shared-secret password (set via `auth.password` 
 
 The daemon writes a new `$PASEO_HOME/local-credential` on every run with mode `0600` and removes it on shutdown. The CLI and desktop main process read it only for the daemon whose PID lock `listen` matches their connection target. A same-user process can read this credential, so the password protects against network clients and other OS users, not processes running as the daemon user. Protect `$PASEO_HOME` accordingly.
 
-Connected clients are trusted operators of the daemon user. File previews follow that authority: a preview request may read any regular file the daemon process can read, while keeping path normalization and symlink checks in the daemon file service. Workspace-relative paths remain a UI convenience, not a security boundary.
+Connected clients act with the permissions of the daemon user. Through the daemon file API, a client can access any regular file the daemon user can read outside `$PASEO_HOME`. Workspace paths are a UI convenience, so they do not restrict which files a client can open.
+
+To protect daemon secrets, the file API refuses secret files inside `$PASEO_HOME` for every client, including owners. This blocks reads, writes, directory listings, watches, downloads, and path suggestions for `local-credential`, `daemon-keypair.json`, `hub-relationship.json`, `hub-credentials.json`, `hosts.json`, and `terminal-worker/`. The daemon resolves `..` and symlinks before checking the path, so it also refuses links from a workspace into those files.
+
+Clients with owner permissions (`daemon.manage` and `access.manage`) can still access non-secret files inside `$PASEO_HOME`, such as `config.json` and `daemon.log`. For scoped clients without those permissions, the file API refuses all of `$PASEO_HOME` except five user-content folders:
+
+- The managed worktrees folder (`worktrees/`, or `worktrees.root` when it is inside `$PASEO_HOME`)
+- `uploads/`
+- `paseo-attachments/`
+- `desktop-attachments/`
+- `plans/`
+
+This restriction applies only to client file requests. Every other file the daemon user can read remains accessible. Coding agents and terminals run as the daemon user and can still read `$PASEO_HOME` directly.
 
 When Paseo checks out a change request from a different repository, it does not run that workspace's `paseo.json` setup, automatic terminals, named scripts, or teardown until you explicitly run setup for that workspace. The decision lasts for the workspace and does not re-prompt after new commits. Same-repository changes, ordinary branches, local workspaces, agent launches, terminals, explicit shell commands, and metadata-generation instructions are outside this gate.
 

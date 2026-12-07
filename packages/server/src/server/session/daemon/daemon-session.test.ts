@@ -276,37 +276,41 @@ describe("DaemonSession", () => {
     ]);
   });
 
-  test("pairing offer stays empty even when the runtime reports relay enabled", async () => {
-    const { subsystem, emitted } = makeSubsystem({
-      daemonRuntimeConfig: {
-        listen: "127.0.0.1:6767",
-        appBaseUrl: "https://app.example.test",
-        getRelayConfig: () => ({
-          enabled: true,
-          endpoint: "relay.example.test:443",
-          publicEndpoint: "relay.example.test:443",
-          useTls: true,
-          publicUseTls: true,
-        }),
-      },
-    });
+  test.each([undefined, false, true])(
+    "never pairs when relay is enabled (%s)",
+    async (security) => {
+      const { subsystem, emitted } = makeSubsystem({
+        daemonRuntimeConfig: {
+          listen: "127.0.0.1:6767",
+          appBaseUrl: "https://app.example.test",
+          getRelayConfig: () => ({
+            enabled: true,
+            endpoint: "relay.example.test:443",
+            publicEndpoint: "relay.example.test:443",
+            useTls: true,
+            publicUseTls: true,
+            requireProtectedSecurity: security,
+          }),
+        },
+      });
 
-    await subsystem.handleGetPairingOfferRequest({
-      type: "daemon.get_pairing_offer.request",
-      requestId: "p-2",
-    });
+      await subsystem.handleGetPairingOfferRequest({
+        type: "daemon.get_pairing_offer.request",
+        requestId: "p-2",
+      });
 
-    expect(emitted).toHaveLength(1);
-    const message = emitted[0];
-    expect(message.type).toBe("daemon.get_pairing_offer.response");
-    if (message.type !== "daemon.get_pairing_offer.response") {
-      throw new Error("expected a pairing offer response");
-    }
-    expect(message.payload.requestId).toBe("p-2");
-    expect(message.payload.relayEnabled).toBe(false);
-    expect(message.payload.url).toBe("");
-    expect(message.payload.qr).toBeNull();
-  });
+      expect(emitted).toHaveLength(1);
+      const message = emitted[0];
+      expect(message.type).toBe("daemon.get_pairing_offer.response");
+      if (message.type !== "daemon.get_pairing_offer.response") {
+        throw new Error("expected a pairing offer response");
+      }
+      expect(message.payload.requestId).toBe("p-2");
+      expect(message.payload.relayEnabled).toBe(false);
+      expect(message.payload.url).toBe("");
+      expect(message.payload.qr).toBeNull();
+    },
+  );
 
   test("pairing cannot be enabled by a runtime relay state change", async () => {
     let enabled = false;

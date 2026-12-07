@@ -1,6 +1,6 @@
 {
   "name": "paseo",
-  "version": "0.18.2",
+  "version": "0.20.0",
   "private": true,
   "description": "Paseo: voice-controlled development environment for local AI coding agents",
   "keywords": [
@@ -84,7 +84,7 @@
     "start": "npm run start --workspace=@getpaseo/server",
     "web": "npm run web --workspace=@getpaseo/app",
     "dev:desktop": "cross-env PASEO_LISTEN=127.0.0.1:6768 npm run dev --workspace=@getpaseo/desktop",
-    "build:desktop": "node packages/desktop/scripts/check-platform.js && npm run build:app-deps:clean && npm run build:server-dist:clean && cross-env PASEO_WEB_PLATFORM=electron npm run build:web:export --workspace=@getpaseo/app && npm run build:package --workspace=@getpaseo/desktop --",
+    "build:desktop": "node packages/desktop/scripts/check-platform.js && npm run build:app-deps:clean && npm run build:server-dist:clean && cross-env PASEO_WEB_PLATFORM=electron npm run build:web:export --workspace=@getpaseo/app && node scripts/precompress-assets.mjs packages/app/dist && npm run build:package --workspace=@getpaseo/desktop --",
     "db:query": "npm run db:query --workspace=@getpaseo/server --",
     "cli": "./scripts/dev-home.sh npx tsx packages/cli/src/index.js",
     "version": "npm run version:sync-internal && npm run release:prepare && git add -A",
@@ -128,6 +128,7 @@
     "js-yaml": "^4.1.1",
     "knip": "^5.82.1",
     "lefthook": "^2.1.6",
+    "lockfile-lint": "5.1.1",
     "oxfmt": "0.46.0",
     "oxlint": "1.61.0",
     "oxlint-tsgolint": "^0.22.1",
@@ -156,5 +157,8 @@
     "tiny-async-pool": {
       "semver@^5": "5.7.2"
     }
+  },
+  "engines": {
+    "node": ">=22.16.0"
   }
 }

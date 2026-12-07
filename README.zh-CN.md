@@ -50,7 +50,7 @@ Paseo 的这个 fork 是面向 **Linux 桌面端、网页版和 CLI** 的开源�
   <tr valign="top">
     <td align="center" width="33%"><a href="https://hoplite.sh/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/hoplite-on-dark.svg"><img src="packages/website/public/sponsors/hoplite-on-light.svg" alt="Hoplite" height="40"></picture></a><br><sub>Hoplite runs swarms of coding agents in the cloud.</sub></td>
     <td align="center" width="33%"><a href="https://encore.dev/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/encore-on-dark.svg"><img src="packages/website/public/sponsors/encore-on-light.svg" alt="Encore" height="40"></picture></a><br><sub>Encore lets AI agents ship to production safely, at scale, in your own cloud.</sub></td>
-    <td align="center" width="33%"><a href="https://paseo.sh/zh-CN/sponsor">成为 Paseo 赞助商</a></td>
+    <td align="center" width="33%"><a href="https://logits.com/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/logits-on-dark.svg"><img src="packages/website/public/sponsors/logits-on-light.svg" alt="Logits" height="40"></picture></a><br><sub>Optimized intelligence per token, second, dollar.</sub></td>
   </tr>
 </table>
 
@@ -155,7 +155,7 @@ npm run typecheck
 
 ### 保留的上游代码
 
-为减少合并上游时的冲突，仓库保留了共享 React Native 组件、平台特定代码和中继协议实现。这些代码并不代表本 fork 支持相应的产品。本 fork 发布 Linux 桌面应用和 npm 包，支持网页版和 CLI，以及 WebSocket 直连、SSH 和本地 Unix 套接字。不支持 Docker、iOS/Android、应用商店或 F-Droid、Windows、macOS、Nix 和中继部署。合并可能重新启用这些功能的改动前，请参见[上游合并指南](.agents/skills/merge-upstream/SKILL.md)。
+为减少合并上游时的冲突，仓库保留了共享 React Native 组件、上游 GPUI 实验、平台特定代码和中继协议实现。本 fork 发布 Linux Electron 桌面应用和 npm 包，支持网页版和 CLI，以及 WebSocket 直连、SSH 和本地 Unix 套接字。不支持 Docker、iOS/Android、应用商店或 F-Droid、Windows、macOS、Nix、GPUI 构建，也不支持中继连接、配对或部署。合并可能重新启用这些功能的改动前，请参见[上游合并指南](.agents/skills/merge-upstream/SKILL.md)。
 
 ## 支持 Paseo
 

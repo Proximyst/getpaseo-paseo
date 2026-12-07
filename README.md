@@ -55,7 +55,7 @@ This fork of Paseo is an open source agentic development environment for **Linux
   <tr valign="top">
     <td align="center" width="33%"><a href="https://hoplite.sh/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/hoplite-on-dark.svg"><img src="packages/website/public/sponsors/hoplite-on-light.svg" alt="Hoplite" height="56"></picture></a><br><sub>Hoplite runs swarms of coding agents in the cloud.</sub></td>
     <td align="center" width="33%"><a href="https://encore.dev/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/encore-on-dark.svg"><img src="packages/website/public/sponsors/encore-on-light.svg" alt="Encore" height="56"></picture></a><br><sub>Encore lets AI agents ship to production safely, at scale, in your own cloud.</sub></td>
-    <td align="center" width="33%"><a href="https://paseo.sh/sponsor">Become a sponsor</a></td>
+    <td align="center" width="33%"><a href="https://logits.com/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/logits-on-dark.svg"><img src="packages/website/public/sponsors/logits-on-light.svg" alt="Logits" height="56"></picture></a><br><sub>Optimized intelligence per token, second, dollar.</sub></td>
   </tr>
 </table>
 
@@ -204,7 +204,7 @@ npm run typecheck
 
 ### Retained upstream code
 
-Shared React Native components, platform-specific branches, and relay protocol code remain where removing them would make upstream merges harder. Their presence is not a support commitment: this fork ships Linux desktop and npm packages, supports the browser UI and CLI, and supports direct WebSocket, SSH, and local Unix socket connections. Docker, iOS/Android, app stores/F-Droid, Windows, macOS, Nix, and relay deployment are outside its supported scope. See the [upstream merge skill](.agents/skills/merge-upstream/SKILL.md) before importing changes that could re-enable them.
+Shared React Native components, the upstream GPUI experiment, platform-specific branches, and relay protocol code remain to make upstream merges easier. This fork ships Linux Electron desktop and npm packages, supports the browser UI and CLI, and supports direct WebSocket, SSH, and local Unix socket connections. Docker, iOS/Android, app stores/F-Droid, Windows, macOS, Nix, GPUI builds, and relay connections, pairing, and deployment are unsupported. See the [upstream merge skill](.agents/skills/merge-upstream/SKILL.md) before importing changes that could re-enable them.
 
 ## Support Paseo
 

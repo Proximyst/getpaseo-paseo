@@ -142,7 +142,7 @@ test("OMP review is isolated on open and resume and serves only pinned Git objec
         "--system-prompt",
         expect.stringContaining("only output is review findings"),
       ]);
-      expect(firstLaunch.systemPrompt).not.toContain("Do not use");
+      expect(firstLaunch.argv.at(-1)).not.toContain("Do not use");
       expect(firstLaunch.env).toMatchObject({
         PWD: runtimeCwd,
         OMP_AUTH_BROKER_TOKEN: "daemon-auth-env",

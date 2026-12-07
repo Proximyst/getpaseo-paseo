@@ -35,22 +35,18 @@
   <img src="https://paseo.sh/hero-mockup.png" alt="Paseo アプリのスクリーンショット" width="100%">
 </p>
 
-<p align="center">
-  <img src="https://paseo.sh/mobile-mockup.png" alt="Paseo モバイルアプリ" width="100%">
-</p>
-
 > [!NOTE]
 > 私はひとりでメンテナンスしているため、GitHub Issues を毎日確認できるとは限りません。
 > 急ぎの問題や作業がブロックされている場合は、[Discord](https://discord.gg/jz8T2uahpH) から連絡するのが一番早いです。
 
 ---
 
-自分のマシンでエージェントを並列実行。スマートフォンからでもデスクからでも、開発を進めてリリースできます。
+自分のマシンでエージェントを並列実行。Linux デスクトップ、ブラウザー、CLI から作業を進められます。
 
 - **セルフホスト:** エージェントはあなたのマシン上で動作し、完全な開発環境を使用します。自分のツール・設定・スキルをそのまま活用できます。
 - **マルチプロバイダー:** Claude Code、Codex、Copilot、OpenCode、Pi を同一のインターフェースで利用。タスクに合ったモデルを選べます。
 - **音声コントロール:** 音声モードでタスクを口述したり問題を話し合ったりできます。ハンズフリーが必要なときに便利です。
-- **クロスデバイス:** iOS、Android、デスクトップ、Web、CLI に対応。机で作業を始め、スマートフォンで確認し、ターミナルから自動化できます。
+- **接続方法:** WebSocket の直接接続、SSH、本機の Unix ソケットに対応します。
 - **プライバシー優先:** Paseo にはテレメトリー・トラッキング・強制ログインは一切ありません。
 
 ## スポンサー
@@ -60,13 +56,13 @@
   <tr valign="top">
     <td align="center" width="33%"><a href="https://hoplite.sh/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/hoplite-on-dark.svg"><img src="packages/website/public/sponsors/hoplite-on-light.svg" alt="Hoplite" height="40"></picture></a><br><sub>Hoplite runs swarms of coding agents in the cloud.</sub></td>
     <td align="center" width="33%"><a href="https://encore.dev/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/encore-on-dark.svg"><img src="packages/website/public/sponsors/encore-on-light.svg" alt="Encore" height="40"></picture></a><br><sub>Encore lets AI agents ship to production safely, at scale, in your own cloud.</sub></td>
-    <td align="center" width="33%"><a href="https://paseo.sh/sponsor">Paseo のスポンサーになる</a></td>
+    <td align="center" width="33%"><a href="https://logits.com/?utm_source=paseo&utm_medium=readme&utm_campaign=sponsor"><picture><source media="(prefers-color-scheme: dark)" srcset="packages/website/public/sponsors/logits-on-dark.svg"><img src="packages/website/public/sponsors/logits-on-light.svg" alt="Logits" height="40"></picture></a><br><sub>Optimized intelligence per token, second, dollar.</sub></td>
   </tr>
 </table>
 
 ## はじめかた
 
-Paseo はコーディングエージェントを管理するローカルサーバー（デーモン）を起動します。デスクトップアプリ・モバイルアプリ・Web アプリ・CLI などのクライアントがこのデーモンに接続します。
+Paseo はコーディングエージェントを管理するローカルサーバー（デーモン）を起動します。Linux デスクトップアプリ、ブラウザー、CLI がこのデーモンに接続します。
 
 ### 前提条件
 
@@ -80,9 +76,7 @@ Paseo はコーディングエージェントを管理するローカルサー�
 
 ### デスクトップアプリ（推奨）
 
-[paseo.sh/download](https://paseo.sh/download) または [GitHub のリリースページ](https://github.com/getpaseo/paseo/releases)からダウンロードしてください。アプリを開くとデーモンが自動的に起動します。追加のインストールは不要です。
-
-スマートフォンから接続するには、Settings 画面に表示される QR コードをスキャンしてください。
+[このフォークの GitHub リリース](https://github.com/Proximyst/getpaseo-paseo/releases)から Linux 版をダウンロードしてください。アプリを開くとデーモンが自動的に起動します。
 
 ### CLI / ヘッドレス
 
@@ -93,12 +87,14 @@ npm install -g @getpaseo/cli
 paseo
 ```
 
-ターミナルに QR コードが表示されます。どのクライアントからでも接続できます。サーバーやリモートマシンでの利用に適しています。
+リモートのデーモンには、信頼できる LAN や VPN 上で直接接続できます。Linux デスクトップアプリと CLI は SSH にも対応します。
 
 詳しいセットアップと設定については以下を参照してください。
 
 - [ドキュメント](https://paseo.sh/docs)
 - [設定リファレンス](https://paseo.sh/docs/configuration)
+
+Docker、iOS/Android アプリとアプリストア（F-Droid を含む）、Windows、macOS、Nix、GPUI ビルド、リレー接続・ペアリング・デプロイには対応していません。詳しくは[このフォークのサポート範囲](README.md#retained-upstream-code)を参照してください。
 
 ## CLI
 
@@ -137,16 +133,16 @@ npx skills add getpaseo/paseo
 モノレポのパッケージ構成：
 
 - `packages/server`: Paseo デーモン（エージェントプロセスのオーケストレーション、WebSocket API、MCP サーバー）
-- `packages/app`: Expo クライアント（iOS、Android、Web）
+- `packages/app`: ブラウザーおよび Linux Electron 用の Expo クライアント
 - `packages/cli`: デーモンおよびエージェントワークフロー向け `paseo` CLI
 - `packages/desktop`: Electron デスクトップアプリ
-- `packages/relay`: リモート接続用リレーパッケージ
+- `packages/relay`: 上流との互換性のために保持している暗号化・プロトコル実装。リレー接続は無効
 - `packages/website`: マーケティングサイトとドキュメント（`paseo.sh`）
 
 よく使うコマンド：
 
 ```bash
-# すべてのローカル開発サービスを起動
+# 開発用デーモンを起動
 npm run dev
 
 # 個別のサービスを起動
@@ -168,7 +164,6 @@ Paseo は一人で開発しており、使ってくれる人たちの支援で�
 
 ## 関連プロジェクト
 
-- [getpaseo/paseo-relay](https://github.com/getpaseo/paseo-relay) — Elixir 製の公式分散リレー
 - [paseo-vscode](https://marketplace.visualstudio.com/items?itemName=hinnes.paseo-vscode) — VS Code 拡張機能
 
 ## ライセンス

@@ -72,9 +72,9 @@ paseo daemon restart
 
 Runtime-safe settings include MCP settings, browser tools, hostnames, CORS origins, trusted proxies, Git process limits, agent and terminal profiles, provider definitions, metadata generation, the app base URL, provider catalog timeout, and the global plugin switch. Removing one of these settings applies its omitted-field behavior; removing a provider removes it from future launches.
 
-Idle runtime cleanup, the main listen address, authentication, worktree allocation, service-proxy addresses, the bundled web UI, logging, speech, voice, credentials, and local model settings require a restart. Reload applies other valid edits in the same file before reporting those paths.
+Idle runtime cleanup, the main listen address, authentication, worktree allocation, the bundled web UI, logging, speech, voice, credentials, and local model settings require a restart. Reload applies other valid edits in the same file before reporting those paths.
 
-Deployment environment variables and legacy supervisor flags remain authoritative. Reload reports a changed file setting under `overrideControlledPaths` when a launch override prevents it from taking effect. This includes startup settings such as listen addresses, passwords, service-proxy and web UI settings, logging, speech, and voice configuration. List settings such as hostnames and CORS origins still append across sources, so values from `config.json` continue to apply. Stop and relaunch the deployment without the override to make the file value authoritative.
+Deployment environment variables and legacy supervisor flags remain authoritative. Reload reports a changed file setting under `overrideControlledPaths` when a launch override prevents it from taking effect. This includes startup settings such as listen addresses, passwords, web UI settings, logging, speech, and voice configuration. List settings such as hostnames and CORS origins still append across sources, so values from `config.json` continue to apply. Stop and relaunch the deployment without the override to make the file value authoritative.
 
 ## Listen addresses
 
@@ -247,7 +247,7 @@ In the desktop or browser app, enter the password in the direct connection setup
 
 ## Unsupported upstream settings
 
-Relay configuration fields and crypto helpers may remain in shared schemas for upstream merging, but relay connections and pairing are disabled in this fork. Do not enable `daemon.relay` or rely on `PASEO_RELAY_*` settings. Use [direct or SSH connections](/docs/connectivity).
+Shared schemas retain relay fields for compatibility. Neither `daemon.relay` nor `PASEO_RELAY_*` can enable relay connections, pairing, or deployment, at startup or through reload. See [Connectivity](/docs/connectivity) for the supported alternatives.
 
 ## Common env vars
 

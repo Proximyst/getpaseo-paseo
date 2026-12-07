@@ -27,7 +27,6 @@ export interface OmpRuntimeLaunch {
   modeId?: string;
   session?: string;
   noSession?: boolean;
-  systemPrompt?: string;
   extraArgs?: string[];
 }
 
@@ -62,7 +61,7 @@ export interface OmpRuntimeSession {
   prompt(input: OmpPromptInput): Promise<OmpPromptAck>;
   compact(customInstructions?: string): Promise<void>;
   setAutoCompaction(enabled: boolean): Promise<void>;
-  abort(): Promise<void>;
+  abort(canRetire?: () => boolean): Promise<void>;
   getState(): Promise<OmpSessionState>;
   setFastMode(enabled: boolean): Promise<{ enabled: boolean; active: boolean }>;
   getMessages(): Promise<OmpAgentMessage[]>;
@@ -104,8 +103,7 @@ export function buildOmpLaunch(input: {
   const argv = [...command];
 
   const protocolMode = input.session.protocolMode ?? "rpc";
-  const systemPrompt = input.session.systemPrompt?.trim();
-  appendOmpLaunchArgs(argv, input.session, protocolMode, systemPrompt);
+  appendOmpLaunchArgs(argv, input.session, protocolMode);
 
   return {
     cwd: input.session.cwd,
@@ -124,7 +122,6 @@ export function buildOmpLaunch(input: {
     modeId: input.session.modeId,
     session: input.session.session,
     noSession: input.session.noSession,
-    systemPrompt,
     extraArgs: input.session.extraArgs,
   };
 }
@@ -133,7 +130,6 @@ function appendOmpLaunchArgs(
   argv: string[],
   session: OmpStartSessionInput,
   protocolMode: "rpc" | "rpc-ui",
-  systemPrompt: string | undefined,
 ): void {
   if (!hasModeFlag(argv)) {
     argv.push("--mode", protocolMode);
@@ -152,8 +148,9 @@ function appendOmpLaunchArgs(
   } else if (session.session) {
     argv.push(session.isolatedReview ? "--resume" : "--session", session.session);
   }
-  if (systemPrompt) {
-    argv.push(session.isolatedReview ? "--system-prompt" : "--append-system-prompt", systemPrompt);
+  if (session.isolatedReview) {
+    const systemPrompt = session.systemPrompt?.trim();
+    if (systemPrompt) argv.push("--system-prompt", systemPrompt);
   }
 }
 

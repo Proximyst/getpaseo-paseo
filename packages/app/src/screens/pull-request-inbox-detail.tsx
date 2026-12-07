@@ -1,5 +1,5 @@
 import type { GithubInboxPullRequest } from "@getpaseo/protocol/messages";
-import { GitBranch } from "lucide-react-native";
+import GitBranch from "lucide-react-native/icons/git-branch";
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, Text, View } from "react-native";
@@ -86,7 +86,7 @@ export function PullRequestInboxDetail({
             Description
           </Text>
           {description ? (
-            <MarkdownRenderer external text={description} />
+            <MarkdownRenderer text={description} destinations="https" forgeShorthand={false} />
           ) : (
             <Text style={styles.metadata}>No description provided.</Text>
           )}

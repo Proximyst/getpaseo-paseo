@@ -1,17 +1,22 @@
 import { useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
-import { Monitor, Network, Terminal, Waypoints } from "lucide-react-native";
+import Monitor from "lucide-react-native/icons/monitor";
+import Network from "lucide-react-native/icons/network";
+import Terminal from "lucide-react-native/icons/terminal";
+import Waypoints from "lucide-react-native/icons/waypoints";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { TailscaleIcon } from "@/components/icons/tailscale-icon";
 import { describeHostConnectionLine, type HostConnectionKind } from "@/hosts/connection-display";
 import { HostIconGlyph } from "@/hosts/host-icon-glyph";
+import { resolveHostRefusal } from "@/hosts/host-refusal";
+import { HostStatusIcon } from "@/hosts/host-status-icon";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { useHostRuntimeSnapshot, useHosts } from "@/runtime/host-runtime";
 import type { Theme } from "@/styles/theme";
 import { formatLatency } from "@/utils/latency";
 
-export { HostIconGlyph };
+export { HostIconGlyph, HostStatusIcon };
 
 const CONNECTION_GLYPH_SIZE = 11;
 
@@ -126,9 +131,16 @@ export function HostLatencyLabel({ serverId }: { serverId: string }): ReactEleme
   }
 
   if (status === "offline" || status === "error") {
+    const label = snapshot?.helloRejection
+      ? resolveHostRefusal({
+          rejection: snapshot.helloRejection,
+          hostName: serverId,
+          t,
+        }).shortStatus
+      : t("common.connectionStatus.offline");
     return (
       <Text style={styles.statusText} numberOfLines={1}>
-        {t("common.connectionStatus.offline")}
+        {label}
       </Text>
     );
   }
