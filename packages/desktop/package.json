@@ -20,7 +20,7 @@
   "scripts": {
     "build": "npm --prefix ../.. run build:desktop --",
     "build:package": "node ../../scripts/clean-package-dist.mjs && npm run build:main && electron-builder --linux --config electron-builder.yml",
-    "build:main": "node scripts/check-platform.js && tsc -p tsconfig.json",
+    "build:main": "node scripts/check-platform.js && tsc -p tsconfig.json --incremental false",
     "capture-harness": "npm run build:main && ./capture-harness/run.sh",
     "dev": "./scripts/dev.sh",
     "test:e2e:renderer": "cross-env E2E_DESKTOP_RUNTIME=1 playwright test --config=playwright.config.ts --project=desktop",
