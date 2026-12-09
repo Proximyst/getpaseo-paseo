@@ -270,6 +270,8 @@ function createServer(options?: {
     createStub<AgentManager>({
       subscribe: vi.fn(() => () => {}),
       onStop: () => () => {},
+      setQueuedFollowUpHook: vi.fn(),
+      releasePendingTurnClaim: vi.fn(),
       setAgentAttentionCallback: vi.fn(),
       getAgent: vi.fn(() => null),
       getMetricsSnapshot: vi.fn(() => ({
@@ -434,20 +436,21 @@ function createDirectRequest() {
   };
 }
 
-async function attachRelayAndHello(params: {
-  server: VoiceAssistantWebSocketServer;
-  socket: MockSocket;
-  clientId: string;
-}) {
-  await params.server.attachExternalSocket(params.socket, { transport: "relay" });
-  params.socket.emit("message", JSON.stringify(createHelloMessage(params.clientId)));
-  await vi.waitFor(() => expect(params.socket.sent.length).toBeGreaterThan(0));
-  const envelope = parseSentEnvelope(params.socket.sent[0]);
-  expect(envelope.type).toBe("session");
-  const serverInfo = parseServerInfoStatusPayload(envelope.message?.payload);
-  expect(envelope.message?.type).toBe("status");
-  expect(serverInfo).not.toBeNull();
-  return serverInfo!;
+function attachDirectSocket(server: VoiceAssistantWebSocketServer, socket: MockSocket) {
+  return asInternals<WebSocketServerInternals>(server).attachSocket(socket, createDirectRequest());
+}
+
+function attachHubSocket(
+  server: VoiceAssistantWebSocketServer,
+  socket: MockSocket,
+  initialHello?: Parameters<VoiceAssistantWebSocketServer["attachExternalSocket"]>[3],
+) {
+  return server.attachExternalSocket(
+    socket,
+    { transport: "hub", hubDaemonId: "daemon-1" },
+    { principalId: "hub:daemon-1", permissions: ["hub.execute"], authMethod: "hub" },
+    initialHello,
+  );
 }
 
 async function attachDirectAndHello(params: {
@@ -455,10 +458,7 @@ async function attachDirectAndHello(params: {
   socket: MockSocket;
   clientId: string;
 }) {
-  await asInternals<WebSocketServerInternals>(params.server).attachSocket(
-    params.socket,
-    createDirectRequest(),
-  );
+  await attachDirectSocket(params.server, params.socket);
   params.socket.emit("message", JSON.stringify(createHelloMessage(params.clientId)));
   await vi.waitFor(() => expect(params.socket.sent.length).toBeGreaterThan(0));
   const envelope = parseSentEnvelope(params.socket.sent[0]);
@@ -495,7 +495,7 @@ function holdSessionCleanup(session: (typeof sessionMock.instances)[number]): {
   return { finish };
 }
 
-describe("relay external socket reconnect behavior", () => {
+describe("WebSocket session admission and reconnect behavior", () => {
   test("closes only a hello socket when post-admission setup throws", async () => {
     const server = createServer();
     class ThrowOnceSocket extends MockSocket {
@@ -510,19 +510,18 @@ describe("relay external socket reconnect behavior", () => {
     }
     const failed = new ThrowOnceSocket();
     try {
-      await server.attachExternalSocket(failed, { transport: "relay" });
+      await attachDirectSocket(server, failed);
       failed.emit("message", JSON.stringify(createHelloMessage("plugin:not-a-plugin")));
       await vi.waitFor(() => expect(failed.readyState).toBe(3));
       const initiallyFailed = new ThrowOnceSocket();
-      await server.attachExternalSocket(
+      await attachHubSocket(
+        server,
         initiallyFailed,
-        { transport: "relay" },
-        null,
         createHelloMessage("plugin:initially-invalid"),
       );
       await vi.waitFor(() => expect(initiallyFailed.readyState).toBe(3));
       const healthy = new MockSocket();
-      await attachRelayAndHello({ server, socket: healthy, clientId: "still-running" });
+      await attachDirectAndHello({ server, socket: healthy, clientId: "still-running" });
     } finally {
       await server.close();
     }
@@ -533,7 +532,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer({ logger });
     const socket = new MockSocket();
     try {
-      await server.attachExternalSocket(socket, { transport: "relay" });
+      await attachDirectSocket(server, socket);
       socket.emit("message", '{"type":"hello","auth":{"kind":"password","password":"log-secret"},');
       await vi.waitFor(() => expect(socket.readyState).toBe(3));
       expect(JSON.stringify(logger.error.mock.calls)).not.toContain("log-secret");
@@ -541,7 +540,7 @@ describe("relay external socket reconnect behavior", () => {
       await server.close();
     }
   });
-  test("admits a relay hello password, but rejects a wrong or missing password", async () => {
+  test("admits a hello password, but rejects a wrong or missing password", async () => {
     const server = createServer({
       auth: {
         password: "$2b$12$OLxyuuP9uLK30Uzc4wQX0O6liuU/Q1t5P2b0Ebf36mULvpVK3DRZW",
@@ -550,28 +549,28 @@ describe("relay external socket reconnect behavior", () => {
     });
     try {
       const passwordSocket = new MockSocket();
-      await server.attachExternalSocket(passwordSocket, { transport: "relay" });
+      await attachDirectSocket(server, passwordSocket);
       passwordSocket.emit(
         "message",
         JSON.stringify({
-          ...createHelloMessage("relay-password"),
+          ...createHelloMessage("correct-password"),
           auth: { kind: "password", password: "correct-password" },
         }),
       );
       await vi.waitFor(() => expect(sentServerInfoEnvelopes(passwordSocket)).toHaveLength(1));
 
       const legacySocket = new MockSocket();
-      await server.attachExternalSocket(legacySocket, { transport: "relay" });
-      legacySocket.emit("message", JSON.stringify(createHelloMessage("relay-legacy")));
+      await attachDirectSocket(server, legacySocket);
+      legacySocket.emit("message", JSON.stringify(createHelloMessage("missing-password")));
       await vi.waitFor(() => expect(legacySocket.readyState).toBe(3));
       expect(sentServerInfoEnvelopes(legacySocket)).toHaveLength(0);
 
       const wrongSocket = new MockSocket();
-      await server.attachExternalSocket(wrongSocket, { transport: "relay" });
+      await attachDirectSocket(server, wrongSocket);
       wrongSocket.emit(
         "message",
         JSON.stringify({
-          ...createHelloMessage("relay-wrong"),
+          ...createHelloMessage("wrong-password"),
           auth: { kind: "password", password: "wrong" },
         }),
       );
@@ -596,16 +595,13 @@ describe("relay external socket reconnect behavior", () => {
     vi.useRealTimers();
   });
 
-  test("keeps the same session when relay reconnects within grace window", async () => {
+  test("keeps the same session when Hub reconnects within grace window", async () => {
     const server = createServer();
-    const clientId = "cid-relay-reconnect";
+    const hello = createHelloMessage("cid-hub-reconnect");
 
     const socket1 = new MockSocket();
-    await attachRelayAndHello({
-      server,
-      socket: socket1,
-      clientId,
-    });
+    await attachHubSocket(server, socket1, hello);
+    expect(sentServerInfoEnvelopes(socket1)).toHaveLength(1);
     expect(sessionMock.instances).toHaveLength(1);
     const session = sessionMock.instances[0];
 
@@ -614,11 +610,8 @@ describe("relay external socket reconnect behavior", () => {
     expect(session.cleanup).not.toHaveBeenCalled();
 
     const socket2 = new MockSocket();
-    await attachRelayAndHello({
-      server,
-      socket: socket2,
-      clientId,
-    });
+    await attachHubSocket(server, socket2, hello);
+    expect(sentServerInfoEnvelopes(socket2)).toHaveLength(1);
     expect(sessionMock.instances).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(20_000);
@@ -667,7 +660,7 @@ describe("relay external socket reconnect behavior", () => {
   test("still reaps an ordinary socket whose heartbeat stalls past the application lease", async () => {
     const server = createServer();
     const socket = new MockSocket();
-    await attachRelayAndHello({ server, socket, clientId: "cid-stalled" });
+    await attachDirectAndHello({ server, socket, clientId: "cid-stalled" });
     socket.emit("message", JSON.stringify({ type: "ping" }));
 
     await vi.advanceTimersByTimeAsync(APPLICATION_SOCKET_LEASE_MS * 2);
@@ -679,7 +672,7 @@ describe("relay external socket reconnect behavior", () => {
   test("rejects ordinary sockets that claim the reserved plugin client id", async () => {
     const server = createServer();
     const socket = new MockSocket();
-    await server.attachExternalSocket(socket, { transport: "relay" });
+    await attachDirectSocket(server, socket);
     socket.emit("message", JSON.stringify(createHelloMessage("plugin:not-a-plugin")));
 
     await vi.waitFor(() => expect(socket.readyState).toBe(3));
@@ -691,7 +684,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
     const socket = new MockSocket();
 
-    await asInternals<WebSocketServerInternals>(server).attachSocket(socket, createDirectRequest());
+    await attachDirectSocket(server, socket);
     socket.emit(
       "message",
       JSON.stringify(
@@ -712,7 +705,7 @@ describe("relay external socket reconnect behavior", () => {
   test("rejects sockets attached after shutdown begins", async () => {
     const server = createServer();
     const existingSocket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket: existingSocket,
       clientId: "existing-client",
@@ -723,7 +716,7 @@ describe("relay external socket reconnect behavior", () => {
 
     const lateSocket = new MockSocket();
     try {
-      await server.attachExternalSocket(lateSocket, { transport: "relay" });
+      await attachDirectSocket(server, lateSocket);
       lateSocket.emit("message", JSON.stringify(createHelloMessage("late-client")));
 
       expect({
@@ -742,7 +735,7 @@ describe("relay external socket reconnect behavior", () => {
   test("accepts plugin startup sessions while application sessions remain paused", async () => {
     const server = createServer({ startPaused: true });
     const applicationSocket = new MockSocket();
-    await server.attachExternalSocket(applicationSocket, { transport: "relay" });
+    await attachDirectSocket(server, applicationSocket);
     expect(applicationSocket.readyState).toBe(3);
 
     const pluginSocket = new MockSocket();
@@ -752,7 +745,7 @@ describe("relay external socket reconnect behavior", () => {
 
     server.beginAcceptingConnections();
     const readySocket = new MockSocket();
-    await attachRelayAndHello({ server, socket: readySocket, clientId: "ready-client" });
+    await attachDirectAndHello({ server, socket: readySocket, clientId: "ready-client" });
     expect(sessionMock.instances).toHaveLength(2);
 
     pluginSocket.emit("close", 1000, "done");
@@ -771,7 +764,7 @@ describe("relay external socket reconnect behavior", () => {
       closeReason = typeof reason === "string" ? reason : "";
     });
 
-    await asInternals<WebSocketServerInternals>(server).attachSocket(socket, createDirectRequest());
+    await attachDirectSocket(server, socket);
     await vi.advanceTimersByTimeAsync(15_000);
 
     expect(closeCode).toBe(4001);
@@ -786,7 +779,7 @@ describe("relay external socket reconnect behavior", () => {
     const clientId = "cid-resume-flag";
 
     const firstSocket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket: firstSocket,
       clientId,
@@ -796,7 +789,7 @@ describe("relay external socket reconnect behavior", () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     const secondSocket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket: secondSocket,
       clientId,
@@ -809,14 +802,14 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
 
     const firstSocket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket: firstSocket,
       clientId: "cid-new-1",
     });
 
     const secondSocket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket: secondSocket,
       clientId: "cid-new-2",
@@ -832,12 +825,8 @@ describe("relay external socket reconnect behavior", () => {
     const ownerSocket = new MockSocket();
     const hubSocket = new MockSocket();
 
-    const ownerInfo = await attachRelayAndHello({ server, socket: ownerSocket, clientId });
-    await server.attachExternalSocket(
-      hubSocket,
-      { transport: "hub", hubDaemonId: "daemon-1" },
-      { principalId: "hub:daemon-1", permissions: ["hub.execute"] },
-    );
+    const ownerInfo = await attachDirectAndHello({ server, socket: ownerSocket, clientId });
+    await attachHubSocket(server, hubSocket);
     hubSocket.emit("message", JSON.stringify(createHelloMessage(clientId)));
     await vi.waitFor(() => expect(hubSocket.sent.length).toBeGreaterThan(0));
     const hubEnvelope = parseSentEnvelope(hubSocket.sent[0]);
@@ -859,7 +848,7 @@ describe("relay external socket reconnect behavior", () => {
       closeReason = typeof reason === "string" ? reason : "";
     });
 
-    await server.attachExternalSocket(socket, { transport: "relay" });
+    await attachDirectSocket(server, socket);
     socket.emit(
       "message",
       JSON.stringify({
@@ -881,10 +870,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer({ logger });
     const socket = new MockSocket();
 
-    await server.attachExternalSocket(socket, {
-      transport: "relay",
-      relayConnectionId: "relay-conn-1",
-    });
+    await attachHubSocket(server, socket);
     socket.emit("message", JSON.stringify(createHelloMessage("cid-control-log")));
     await vi.waitFor(() => expect(sentServerInfoEnvelopes(socket)).toHaveLength(1));
     socket.emit(
@@ -902,8 +888,8 @@ describe("relay external socket reconnect behavior", () => {
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({
         connectionId: expect.stringMatching(/^conn_/),
-        transport: "relay",
-        relayConnectionId: "relay-conn-1",
+        transport: "hub",
+        hubDaemonId: "daemon-1",
         clientId: "cid-control-log",
         sessionId: "mock-session-id",
         requestType: "shutdown_server_request",
@@ -919,7 +905,7 @@ describe("relay external socket reconnect behavior", () => {
   test("responds to top-level ping while provider diagnostic is still running", async () => {
     const server = createServer();
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-ping-during-provider-diagnostic",
@@ -957,7 +943,7 @@ describe("relay external socket reconnect behavior", () => {
   test("routes later session requests while provider diagnostic is still running", async () => {
     const server = createServer();
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-session-request-during-provider-diagnostic",
@@ -1004,7 +990,7 @@ describe("relay external socket reconnect behavior", () => {
   test("sends rpc_error when an async session request fails", async () => {
     const server = createServer();
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-session-request-failure",
@@ -1075,9 +1061,9 @@ describe("relay external socket reconnect behavior", () => {
     await server.close();
   });
 
-  test("reuses one session when switching from direct to relay with the same clientId", async () => {
+  test("refuses a relay socket before hello without disturbing an active direct session", async () => {
     const server = createServer();
-    const clientId = "cid-switch-path";
+    const clientId = "cid-relay-refused";
 
     const directSocket = new MockSocket();
     await attachDirectAndHello({
@@ -1085,50 +1071,30 @@ describe("relay external socket reconnect behavior", () => {
       socket: directSocket,
       clientId,
     });
-    expect(sessionMock.instances).toHaveLength(1);
-    const session = sessionMock.instances[0];
 
     const relaySocket = new MockSocket();
-    await attachRelayAndHello({
-      server,
-      socket: relaySocket,
-      clientId,
-    });
-    expect(sessionMock.instances).toHaveLength(1);
+    const onClose = vi.fn();
+    relaySocket.on("close", onClose);
+    await server.attachExternalSocket(
+      relaySocket,
+      { transport: "relay", securityMode: "protected" },
+      { principalId: "owner", permissions: [...DAEMON_PERMISSIONS] },
+      createHelloMessage(clientId),
+    );
+    expect(onClose).toHaveBeenCalledWith(1008, "Relay connections are not supported.");
+    expect(relaySocket.sent).toEqual([]);
 
-    const { onMessage } = session.args;
-    expect(onMessage).toBeTypeOf("function");
-    if (typeof onMessage === "function") {
-      onMessage({
-        type: "status",
-        payload: { status: "ok" },
-      });
-    }
-
-    expect(directSocket.sent.length).toBeGreaterThan(0);
-    expect(relaySocket.sent.length).toBeGreaterThan(0);
-
-    directSocket.emit("close", 1006, "");
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(session.cleanup).not.toHaveBeenCalled();
-
-    relaySocket.emit("close", 1006, "");
-    await vi.advanceTimersByTimeAsync(90_000);
-    expect(session.cleanup).toHaveBeenCalledTimes(1);
+    directSocket.emit("message", JSON.stringify({ type: "ping" }));
+    await vi.waitFor(() => expect(sentEnvelopes(directSocket)).toContainEqual({ type: "pong" }));
 
     await server.close();
   });
 
-  test("cleans up relay session when reconnect grace expires", async () => {
+  test("cleans up a Hub session when reconnect grace expires", async () => {
     const server = createServer();
-    const clientId = "cid-relay-grace-expire";
 
     const socket1 = new MockSocket();
-    await attachRelayAndHello({
-      server,
-      socket: socket1,
-      clientId,
-    });
+    await attachHubSocket(server, socket1, createHelloMessage("cid-hub-grace-expire"));
     expect(sessionMock.instances).toHaveLength(1);
     const session = sessionMock.instances[0];
 
@@ -1143,7 +1109,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
     const socket = new MockSocket();
 
-    const serverInfo = await attachRelayAndHello({
+    const serverInfo = await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-stable-project-identity",
@@ -1173,7 +1139,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer({ speechReadiness });
 
     const socket = new MockSocket();
-    const serverInfo = (await attachRelayAndHello({
+    const serverInfo = (await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-server-info-capabilities",
@@ -1203,7 +1169,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
 
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-server-info-broadcast",
@@ -1229,7 +1195,7 @@ describe("relay external socket reconnect behavior", () => {
   test("includes temporary retry guidance while models are downloading", async () => {
     const server = createServer();
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-server-info-download-guidance",
@@ -1253,7 +1219,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
 
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-binary-inbound",
@@ -1284,7 +1250,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
 
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-binary-inbound-failure",
@@ -1325,7 +1291,7 @@ describe("relay external socket reconnect behavior", () => {
     const server = createServer();
 
     const socket = new MockSocket();
-    await attachRelayAndHello({
+    await attachDirectAndHello({
       server,
       socket,
       clientId: "cid-binary-outbound",

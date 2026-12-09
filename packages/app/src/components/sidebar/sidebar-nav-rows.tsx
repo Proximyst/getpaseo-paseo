@@ -1,7 +1,6 @@
 import { router, usePathname } from "expo-router";
 import CalendarClock from "lucide-react-native/icons/calendar-clock";
 import GitPullRequest from "lucide-react-native/icons/git-pull-request";
-import History from "lucide-react-native/icons/rotate-ccw-clock";
 import Plus from "lucide-react-native/icons/plus";
 import Search from "lucide-react-native/icons/search";
 import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from "react";
@@ -30,7 +29,6 @@ import {
   buildHostPullRequestsRoute,
   buildNewWorkspaceRoute,
   buildSchedulesRoute,
-  buildSessionsRoute,
   parseServerIdFromPathname,
 } from "@/utils/host-routes";
 
@@ -140,26 +138,6 @@ const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
   );
 });
 
-function SidebarHistoryRow({ onBeforeNavigate }: SidebarNavRowProps) {
-  const { t } = useTranslation();
-  const pathname = usePathname();
-  const handlePress = useCallback(() => {
-    onBeforeNavigate?.();
-    router.push(buildSessionsRoute());
-  }, [onBeforeNavigate]);
-
-  return (
-    <SidebarHeaderRow
-      icon={History}
-      label={t(builtinSidebarNavLabelKey("history"))}
-      onPress={handlePress}
-      isActive={pathname.includes("/sessions")}
-      testID="sidebar-sessions"
-      variant="compact"
-    />
-  );
-}
-
 function SidebarSearchRow() {
   const { t } = useTranslation();
   const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("search"));
@@ -231,7 +209,6 @@ function SidebarPullRequestsRow({ onBeforeNavigate }: SidebarNavRowProps) {
 
 const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps>> = {
   "new-workspace": SidebarNewWorkspaceRow,
-  history: SidebarHistoryRow,
   search: SidebarSearchRow,
   schedules: SidebarSchedulesRow,
   "pull-requests": SidebarPullRequestsRow,

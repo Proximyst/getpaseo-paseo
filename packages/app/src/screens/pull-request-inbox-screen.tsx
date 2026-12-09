@@ -468,14 +468,14 @@ function useInboxQuery(
   search: string,
   active: boolean,
 ): InboxQueryResult {
-  return useFetchInfiniteQuery<SearchPage, string | undefined>({
+  return useFetchInfiniteQuery({
     queryKey: ["github-pull-request-inbox", hostId, search],
     queryFn: async ({ pageParam }) => {
       const page = await client.searchGithubPullRequests({ query: search, cursor: pageParam });
       if (page.error) throw new Error(page.error);
       return page;
     },
-    initialPageParam: undefined,
+    initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: active && Boolean(search),
     staleTimeMs: 30_000,

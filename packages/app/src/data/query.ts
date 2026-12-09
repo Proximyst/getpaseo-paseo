@@ -5,9 +5,10 @@ import {
   useQueries,
   useQuery,
   type InfiniteData,
-  type UseInfiniteQueryOptions,
   type QueryKey,
   type QueryClient,
+  type UseInfiniteQueryOptions,
+  type UseInfiniteQueryResult,
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
@@ -61,25 +62,6 @@ export function useFetchQuery<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> {
   return useQuery(fetchQueryOptions(input), queryClient);
-}
-
-/** Cursor chains belong to their query key; never carry placeholders across keys. */
-export function useFetchInfiniteQuery<TPage, TPageParam>(
-  input: Omit<
-    UseInfiniteQueryOptions<TPage, Error, InfiniteData<TPage, TPageParam>, QueryKey, TPageParam>,
-    "initialData" | "placeholderData" | "staleTime"
-  > & { staleTimeMs: number },
-) {
-  const { staleTimeMs, meta, ...options } = input;
-  if (!Number.isFinite(staleTimeMs)) {
-    throw new Error("Fetch queries must declare a finite staleTimeMs.");
-  }
-  return useInfiniteQuery({
-    ...options,
-    meta: { ...meta, serverDataPolicy: { class: "fetch", dataShape: "list" } },
-    refetchOnMount: options.refetchOnMount ?? "always",
-    staleTime: staleTimeMs,
-  });
 }
 
 export function useFetchQueries<TData>(
@@ -146,4 +128,32 @@ export function fetchQueryOptions<
           query.state.data !== undefined && immutableWhen(query.state.data) ? Infinity : 0
       : staleTimeMs,
   };
+}
+
+type FetchInfiniteQueryInput<TPage, TQueryKey extends QueryKey, TPageParam> = Omit<
+  UseInfiniteQueryOptions<TPage, Error, InfiniteData<TPage, TPageParam>, TQueryKey, TPageParam>,
+  "initialData" | "placeholderData" | "staleTime"
+> & {
+  staleTimeMs: number;
+  keepPreviousPages?: boolean;
+};
+
+/** Cursor chains stay scoped to their query key. Callers may opt into displaying prior pages. */
+export function useFetchInfiniteQuery<TPage, TQueryKey extends QueryKey, TPageParam>(
+  input: FetchInfiniteQueryInput<TPage, TQueryKey, TPageParam>,
+): UseInfiniteQueryResult<InfiniteData<TPage, TPageParam>, Error> {
+  if (!Number.isFinite(input.staleTimeMs)) {
+    throw new Error("Fetch queries must declare a finite staleTimeMs.");
+  }
+  const { meta, staleTimeMs, keepPreviousPages, ...options } = input;
+  return useInfiniteQuery({
+    ...options,
+    placeholderData: keepPreviousPages ? keepPreviousData : undefined,
+    meta: {
+      ...meta,
+      serverDataPolicy: { class: "fetch", dataShape: "list" },
+    },
+    refetchOnMount: options.refetchOnMount ?? "always",
+    staleTime: staleTimeMs,
+  });
 }
