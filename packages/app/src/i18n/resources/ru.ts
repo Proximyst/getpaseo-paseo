@@ -1420,6 +1420,9 @@ export const ru: TranslationResources = {
       addProject: "Добавить проект",
       newWorkspace: "Новое рабочее пространство",
       hosts: "Хосты",
+      ompStats: "Статистика Oh My Pi",
+      stopOmpStats: "Остановить статистику Oh My Pi",
+      ompStatsFailed: "Не удалось открыть статистику Oh My Pi",
       settings: "Настройки",
       closeSidebar: "Закрыть боковую панель",
       moreActions: "Дополнительные действия",
@@ -3214,6 +3217,7 @@ export const ru: TranslationResources = {
           description:
             "Выберите, какие строки отображаются внизу боковой панели и в каком порядке. «Добавить проект» и ряд значков видны всегда",
         },
+        ompStats: "Показывать статистику Oh My Pi вместо пункта «Использование»",
         moveUp: "Переместить вверх",
         moveDown: "Переместить вниз",
       },

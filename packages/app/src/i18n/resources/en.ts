@@ -1411,6 +1411,9 @@ export const en = {
       addProject: "Add project",
       newWorkspace: "New workspace",
       hosts: "Hosts",
+      ompStats: "Oh My Pi stats",
+      stopOmpStats: "Stop Oh My Pi stats",
+      ompStatsFailed: "Could not open Oh My Pi stats",
       settings: "Settings",
       closeSidebar: "Close sidebar",
       moreActions: "More actions",
@@ -3315,6 +3318,7 @@ export const en = {
           description:
             "Choose which rows appear at the bottom of the sidebar and in what order. Add project and the icon row always show",
         },
+        ompStats: "Show Oh My Pi stats instead of Usage",
         moveUp: "Move up",
         moveDown: "Move down",
       },

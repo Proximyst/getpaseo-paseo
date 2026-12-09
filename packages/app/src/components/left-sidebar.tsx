@@ -1,11 +1,13 @@
 import { SidebarViewSlot } from "@/plugins/sidebar-view";
 import { useAddHost } from "@/hosts/add-host";
 import type { LucideIcon } from "lucide-react-native";
+import ChartNoAxesColumn from "lucide-react-native/icons/chart-no-axes-column";
 import CircleGauge from "lucide-react-native/icons/circle-gauge";
 import FolderPlus from "lucide-react-native/icons/folder-plus";
 import GitBranch from "lucide-react-native/icons/git-branch";
 import Server from "lucide-react-native/icons/server";
 import Settings from "lucide-react-native/icons/settings";
+import Square from "lucide-react-native/icons/square";
 import { useTranslation } from "react-i18next";
 import {
   memo,
@@ -75,7 +77,9 @@ import { DensityIcon } from "@/components/ui/density-icon";
 import { Shortcut } from "@/components/ui/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HEADER_INNER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
-import { isNative as platformIsNative } from "@/constants/platform";
+import { getIsElectron, isNative as platformIsNative } from "@/constants/platform";
+import { useOmpStats } from "@/desktop/hooks/use-omp-stats";
+import { useAppSettings } from "@/hooks/use-settings";
 import { useOpenAddProject } from "@/hooks/use-open-add-project";
 import { useImportSession } from "@/hooks/use-import-session";
 import { useShortcutKeys } from "@/keyboard";
@@ -93,7 +97,7 @@ import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model
 import { type SidebarGroupMode, useSidebarViewStore } from "@/stores/sidebar-view-store";
 import { useHosts } from "@/runtime/host-runtime";
 import { PluginSidebarItem } from "@/plugins/sidebar-items";
-import { builtinSidebarNavLabelKey } from "@/sidebar-nav/model";
+import { builtinSidebarNavLabelKey, type SidebarNavItem } from "@/sidebar-nav/model";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { usePanelStore } from "@/stores/panel-store";
 import { useOwnsWindowChromeCorner, WindowChromeSafeArea } from "@/utils/desktop-window";
@@ -103,12 +107,7 @@ import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { buildSettingsHostSectionRoute, buildSettingsSectionRoute } from "@/utils/host-routes";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { openSettingsFromSidebar } from "@/navigation/settings-navigation";
-import {
-  UsageSidebarItem,
-  UsageSidebarRoot,
-  useOpenSidebarUsage,
-  useUsageInSidebar,
-} from "@/usage";
+import { UsageSidebarItem, UsageSidebarRoot, useOpenSidebarUsage } from "@/usage";
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
@@ -331,6 +330,7 @@ function FooterIconButton({
   icon,
   iconSizeAdjustment = 0,
   shortcutKeys,
+  active = false,
 }: {
   onPress: () => void;
   testID: string;
@@ -340,6 +340,7 @@ function FooterIconButton({
   iconSizeAdjustment?: number;
   shortcutKeys?: ReturnType<typeof useShortcutKeys>;
   buttonRef?: RefObject<View | null>;
+  active?: boolean;
 }) {
   return (
     <Tooltip delayDuration={300}>
@@ -357,7 +358,7 @@ function FooterIconButton({
         >
           {({ hovered, pressed }) => (
             <>
-              <SidebarFooterIconHighlight visible={pressed} />
+              <SidebarFooterIconHighlight visible={pressed || active} />
               <DensityIcon
                 icon={icon}
                 size="md"
@@ -471,7 +472,11 @@ function SidebarFooter({
   const newAgentKeys = useShortcutKeys("paseo/project.open");
   const settingsKeys = useShortcutKeys("paseo/settings.toggle");
   const isCompactLayout = useIsCompactFormFactor();
-  const { inSidebar: usageItemShown } = useUsageInSidebar();
+  const { settings } = useAppSettings();
+  const ompStatsEnabled = getIsElectron() && settings.sidebarOmpStats;
+  const ompStats = useOmpStats(ompStatsEnabled);
+  const { items } = useSidebarNavItems("footer");
+  const usageItemShown = items.some((item) => item.key === "usage" && item.visible);
   const [rowWidth, setRowWidth] = useState(0);
   const handleRowLayout = useCallback((event: LayoutChangeEvent) => {
     setRowWidth(event.nativeEvent.layout.width);
@@ -482,67 +487,79 @@ function SidebarFooter({
         rowWidth,
         controlSize: TOOLBAR_CONTROL_SIZES[controlSizingForLayout(isCompactLayout)],
         rowPadding: FOOTER_ROW_PADDING,
-        actions: sidebarFooterActions({ usageItemShown }),
+        actions: sidebarFooterActions({ usageItemShown, ompStatsEnabled }),
       }),
-    [rowWidth, isCompactLayout, usageItemShown],
+    [rowWidth, isCompactLayout, usageItemShown, ompStatsEnabled],
   );
   const isInline = (action: SidebarFooterAction) => inline.includes(action);
 
-  // One line of icons: Add project, Usage (unless the Usage item above opens it), Hosts, then Help
-  // and Settings at the end. Actions that don't fit move behind a caret before Settings.
-  return (
-    <UsageSidebarRoot>
-      <View style={styles.footerContainer} testID="sidebar-footer">
-        <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
-        <View
-          style={styles.sidebarFooter}
-          onLayout={handleRowLayout}
-          testID="sidebar-footer-bottom-line"
-        >
-          {isInline("add-project") ? (
-            <FooterIconButton
-              onPress={handleOpenProject}
-              testID="sidebar-add-project"
-              label={labels.addProject}
-              icon={FolderPlus}
-              shortcutKeys={newAgentKeys}
-            />
-          ) : null}
-          {isInline("usage") ? <SidebarUsageIcon label={labels.usage} /> : null}
-          {isInline("hosts") ? (
-            <SidebarHostPicker
-              label={labels.hosts}
-              onAddHost={handleAddHost}
-              onManageHosts={handleManageHosts}
-              onOpenHostSettings={handleOpenHostSettings}
-            />
-          ) : null}
-          <View style={styles.footerSpacer} />
-          {isInline("help") ? <SidebarHelpMenu /> : null}
-          {overflow.length > 0 ? (
-            <SidebarFooterOverflowMenu
-              actions={overflow}
-              labels={labels}
-              onAddProject={handleOpenProject}
-              onSettings={handleSettings}
-              onAddHost={handleAddHost}
-              onManageHosts={handleManageHosts}
-              onOpenHostSettings={handleOpenHostSettings}
-            />
-          ) : null}
-          {isInline("settings") ? (
-            <FooterIconButton
-              onPress={handleSettings}
-              testID="sidebar-settings"
-              label={labels.settings}
-              icon={Settings}
-              shortcutKeys={settingsKeys}
-            />
-          ) : null}
-        </View>
+  const footer = (
+    <View style={styles.footerContainer} testID="sidebar-footer">
+      <SidebarFooterRows
+        items={items}
+        ompStatsEnabled={ompStatsEnabled}
+        onBeforeNavigate={onBeforeNavigate}
+      />
+      <View
+        style={styles.sidebarFooter}
+        onLayout={handleRowLayout}
+        testID="sidebar-footer-bottom-line"
+      >
+        {isInline("add-project") ? (
+          <FooterIconButton
+            onPress={handleOpenProject}
+            testID="sidebar-add-project"
+            label={labels.addProject}
+            icon={FolderPlus}
+            shortcutKeys={newAgentKeys}
+          />
+        ) : null}
+        {isInline("usage") ? <SidebarUsageIcon label={labels.usage} /> : null}
+        {isInline("omp-stats") ? (
+          <FooterIconButton
+            onPress={ompStats.toggle}
+            testID="sidebar-omp-stats"
+            label={ompStats.label}
+            icon={ompStats.active ? Square : ChartNoAxesColumn}
+            active={ompStats.active}
+          />
+        ) : null}
+        {isInline("hosts") ? (
+          <SidebarHostPicker
+            label={labels.hosts}
+            onAddHost={handleAddHost}
+            onManageHosts={handleManageHosts}
+            onOpenHostSettings={handleOpenHostSettings}
+          />
+        ) : null}
+        <View style={styles.footerSpacer} />
+        {isInline("help") ? <SidebarHelpMenu /> : null}
+        {overflow.length > 0 ? (
+          <SidebarFooterOverflowMenu
+            actions={overflow}
+            labels={labels}
+            ompStats={ompStats}
+            onAddProject={handleOpenProject}
+            onSettings={handleSettings}
+            onAddHost={handleAddHost}
+            onManageHosts={handleManageHosts}
+            onOpenHostSettings={handleOpenHostSettings}
+          />
+        ) : null}
+        {isInline("settings") ? (
+          <FooterIconButton
+            onPress={handleSettings}
+            testID="sidebar-settings"
+            label={labels.settings}
+            icon={Settings}
+            shortcutKeys={settingsKeys}
+          />
+        ) : null}
       </View>
-    </UsageSidebarRoot>
+    </View>
   );
+
+  return ompStatsEnabled ? footer : <UsageSidebarRoot>{footer}</UsageSidebarRoot>;
 }
 
 function SidebarUsageIcon({ label }: { label: string }) {
@@ -561,10 +578,19 @@ function SidebarUsageIcon({ label }: { label: string }) {
  * The footer rows in the user's `sidebarFooterItems` order: the Usage item and plugin rows. Each
  * row the user keeps on is there from the first frame, whatever its data.
  */
-function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
-  const { items } = useSidebarNavItems("footer");
+function SidebarFooterRows({
+  items,
+  ompStatsEnabled,
+  onBeforeNavigate,
+}: {
+  items: readonly SidebarNavItem<"footer">[];
+  ompStatsEnabled: boolean;
+  onBeforeNavigate?: () => void;
+}) {
   const rowsRef = useRef<View | null>(null);
-  const visibleItems = items.filter((item) => item.visible);
+  const visibleItems = items.filter(
+    (item) => item.visible && !(ompStatsEnabled && item.key === "usage"),
+  );
   if (visibleItems.length === 0) return null;
   return (
     <>

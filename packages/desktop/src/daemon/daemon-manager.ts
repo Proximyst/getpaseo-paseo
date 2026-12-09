@@ -45,6 +45,7 @@ import {
 } from "../settings/desktop-settings-commands.js";
 import type { DesktopSettings } from "../settings/desktop-settings.js";
 import { getDesktopSettingsStore } from "../settings/desktop-settings-electron.js";
+import type { OmpStatsService } from "../features/omp-stats.js";
 import { isRunningUnderARM64Translation } from "../system/arm64-translation.js";
 import { describeSandbox } from "../diagnostics/sandbox.js";
 import { getDesktopAppLogs } from "../diagnostics/app-logs.js";
@@ -588,8 +589,17 @@ export function createDaemonCommandHandlers(options?: {
   };
 }
 
-export function registerDaemonManager(options?: { attachments?: DesktopAttachmentManager }): void {
+export function registerDaemonManager(options?: {
+  attachments?: DesktopAttachmentManager;
+  ompStats?: OmpStatsService;
+}): void {
   const handlers = createDaemonCommandHandlers(options);
+  const ompStats = options?.ompStats;
+  if (ompStats) {
+    handlers.desktop_omp_stats_get = ompStats.isActive;
+    handlers.desktop_omp_stats_toggle = ompStats.toggle;
+    handlers.desktop_omp_stats_stop = ompStats.stop;
+  }
 
   ipcMain.handle("paseo:invoke", async (event, command: string, args?: Record<string, unknown>) => {
     const handler = handlers[command];

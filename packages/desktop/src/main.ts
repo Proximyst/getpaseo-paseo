@@ -125,6 +125,7 @@ import { runDesktopStartup } from "./desktop-startup.js";
 import { registerBrowserAutomationIpc } from "./features/browser-automation/ipc.js";
 import { BrowserKeyboard } from "./features/browser-keyboard/index.js";
 import { installAppUpdateOnQuit, startAppUpdatePacing } from "./features/auto-updater.js";
+import { createOmpStatsService } from "./features/omp-stats.js";
 import {
   buildInternalLinkRoute,
   parseInternalLink,
@@ -231,6 +232,19 @@ const browserKeyboard = new BrowserKeyboard(getPaseoBrowserWebviewRegistry());
 browserKeyboard.registerIpc();
 const browserProxy = createElectronBrowserProxyController({
   readLocalCredential: readDesktopManagedLocalCredential,
+});
+const ompStats = createOmpStatsService({
+  onChange: (change) => {
+    if (change.error !== undefined) log.warn("[omp-stats] Session failed", change.error);
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) continue;
+      try {
+        win.webContents.send("paseo:event:omp-stats-changed", change);
+      } catch (error) {
+        log.warn("[omp-stats] failed to notify desktop window", error);
+      }
+    }
+  },
 });
 
 function showBrowserWebviewContextMenu(
@@ -1241,7 +1255,7 @@ async function bootstrap(): Promise<void> {
       });
     },
   });
-  registerDaemonManager({ attachments: desktopAttachments });
+  registerDaemonManager({ attachments: desktopAttachments, ompStats });
   registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
   registerDialogHandlers();
   registerNotificationHandlers();
@@ -1363,7 +1377,30 @@ electronAutoUpdater.on("before-quit-for-update", () => {
   log.info("[auto-updater] before-quit-for-update", { currentVersion: app.getVersion() });
   quitLifecycle.handleBeforeQuitForUpdate();
 });
-app.on("before-quit", quitLifecycle.handleBeforeQuit);
+let waitingForOmpStatsOnQuit = false;
+app.on("before-quit", (event) => {
+  if (waitingForOmpStatsOnQuit) {
+    event.preventDefault();
+    return;
+  }
+  const active = ompStats.isActive();
+  const shutdown = ompStats.shutdown();
+  if (active) {
+    event.preventDefault();
+    waitingForOmpStatsOnQuit = true;
+    void (async () => {
+      try {
+        await shutdown;
+      } catch (error) {
+        log.warn("[omp-stats] Failed to stop stats on quit", error);
+      }
+      waitingForOmpStatsOnQuit = false;
+      app.quit();
+    })();
+    return;
+  }
+  quitLifecycle.handleBeforeQuit(event);
+});
 registerExternalQuitSignals({ signals: process, quit: () => app.quit() });
 
 app.on("window-all-closed", () => {
