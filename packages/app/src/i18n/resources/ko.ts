@@ -1407,6 +1407,9 @@ export const ko: TranslationResources = {
       addProject: "프로젝트 추가",
       newWorkspace: "새 워크스페이스",
       hosts: "호스트",
+      ompStats: "Oh My Pi 통계",
+      stopOmpStats: "Oh My Pi 통계 중지",
+      ompStatsFailed: "Oh My Pi 통계를 열 수 없습니다",
       settings: "설정",
       closeSidebar: "사이드바 닫기",
       moreActions: "추가 작업",
@@ -3240,6 +3243,7 @@ export const ko: TranslationResources = {
           description:
             "사이드바 하단에 표시할 행과 순서를 선택하세요. 프로젝트 추가와 아이콘 행은 항상 표시됩니다",
         },
+        ompStats: "‘사용량’ 대신 Oh My Pi 통계 표시",
         moveUp: "위로 이동",
         moveDown: "아래로 이동",
       },

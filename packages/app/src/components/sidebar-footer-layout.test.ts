@@ -91,7 +91,7 @@ describe("sidebar footer layout", () => {
 
 describe("sidebar footer actions", () => {
   it("leaves Usage off the icon line while the sidebar Usage item opens it", () => {
-    expect(sidebarFooterActions({ usageItemShown: true })).toEqual([
+    expect(sidebarFooterActions({ usageItemShown: true, ompStatsEnabled: false })).toEqual([
       "add-project",
       "hosts",
       "help",
@@ -100,6 +100,37 @@ describe("sidebar footer actions", () => {
   });
 
   it("keeps the Usage icon when the sidebar Usage item is off", () => {
-    expect(sidebarFooterActions({ usageItemShown: false })).toEqual(SIDEBAR_FOOTER_ACTIONS);
+    expect(sidebarFooterActions({ usageItemShown: false, ompStatsEnabled: false })).toEqual(
+      SIDEBAR_FOOTER_ACTIONS,
+    );
+  });
+
+  it.each([true, false])(
+    "puts Oh My Pi stats next to Hosts regardless of the Usage row preference (%s)",
+    (usageItemShown) => {
+      expect(sidebarFooterActions({ usageItemShown, ompStatsEnabled: true })).toEqual([
+        "add-project",
+        "omp-stats",
+        "hosts",
+        "help",
+        "settings",
+      ]);
+    },
+  );
+
+  it("keeps Hosts inline and offers Oh My Pi stats in overflow when the footer narrows", () => {
+    const actions = sidebarFooterActions({ usageItemShown: true, ompStatsEnabled: true });
+
+    expect(
+      resolveSidebarFooterLayout({
+        rowWidth: 4 * POINTER + 2 * ROW_PADDING,
+        controlSize: POINTER,
+        rowPadding: ROW_PADDING,
+        actions,
+      }),
+    ).toEqual({
+      inline: ["add-project", "hosts", "settings"],
+      overflow: ["omp-stats", "help"],
+    });
   });
 });

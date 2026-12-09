@@ -1404,6 +1404,9 @@ export const ar: TranslationResources = {
       addProject: "إضافة مشروع",
       newWorkspace: "مساحة عمل جديدة",
       hosts: "المضيفون",
+      ompStats: "إحصاءات Oh My Pi",
+      stopOmpStats: "إيقاف إحصاءات Oh My Pi",
+      ompStatsFailed: "تعذّر فتح إحصاءات Oh My Pi",
       settings: "إعدادات",
       closeSidebar: "إغلاق الشريط الجانبي",
       moreActions: "المزيد من الإجراءات",
@@ -3201,6 +3204,7 @@ export const ar: TranslationResources = {
           description:
             "اختر الصفوف التي تظهر أسفل الشريط الجانبي وترتيبها. يظهر «إضافة مشروع» وصف الأيقونات دائمًا",
         },
+        ompStats: "عرض إحصاءات Oh My Pi بدلًا من «الاستخدام»",
         moveUp: "نقل لأعلى",
         moveDown: "نقل لأسفل",
       },

@@ -604,6 +604,39 @@ describe("saveAppSettings", () => {
       ],
     });
   });
+
+  it("persists the Oh My Pi stats preference without changing the Usage row order or pins", async () => {
+    const deps = makeDeps();
+    const queryClient = new QueryClient();
+    const sidebarFooterItems = [
+      { key: "plugin:sync:status", visible: true },
+      { key: "usage", visible: true },
+    ];
+    const pins = [
+      { sourceId: "codex", windowId: "weekly" },
+      { sourceId: "claude", windowId: "five-hour" },
+    ];
+    await saveAppSettings({
+      queryClient,
+      deps,
+      updates: (current) => ({ sidebarFooterItems, usage: { ...current.usage, pins } }),
+    });
+    expect((await loadAppSettingsFromStorage(deps)).sidebarOmpStats).toBe(false);
+
+    await saveAppSettings({ queryClient, deps, updates: { sidebarOmpStats: true } });
+    expect(await loadAppSettingsFromStorage(deps)).toMatchObject({
+      sidebarOmpStats: true,
+      sidebarFooterItems,
+      usage: { pins },
+    });
+
+    await saveAppSettings({ queryClient, deps, updates: { sidebarOmpStats: false } });
+    expect(await loadAppSettingsFromStorage(deps)).toMatchObject({
+      sidebarOmpStats: false,
+      sidebarFooterItems,
+      usage: { pins },
+    });
+  });
 });
 
 describe("loadSettingsFromStorage", () => {

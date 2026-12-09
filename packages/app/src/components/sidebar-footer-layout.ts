@@ -7,17 +7,23 @@ export const SIDEBAR_FOOTER_ACTIONS = [
   "settings",
 ] as const;
 
-export type SidebarFooterAction = (typeof SIDEBAR_FOOTER_ACTIONS)[number];
+export type SidebarFooterAction = (typeof SIDEBAR_FOOTER_ACTIONS)[number] | "omp-stats";
 
 const WITHOUT_USAGE = SIDEBAR_FOOTER_ACTIONS.filter((action) => action !== "usage");
+const WITH_OMP_STATS = SIDEBAR_FOOTER_ACTIONS.map((action) =>
+  action === "usage" ? "omp-stats" : action,
+);
 
 /**
  * The icon line's actions. While the sidebar Usage item is on it is the way to Usage, so the line
  * leaves its own Usage icon out instead of offering a second one right below it.
+ * The desktop replacement takes the Usage icon's slot regardless of the stored row preference.
  */
 export function sidebarFooterActions(input: {
   usageItemShown: boolean;
+  ompStatsEnabled: boolean;
 }): readonly SidebarFooterAction[] {
+  if (input.ompStatsEnabled) return WITH_OMP_STATS;
   return input.usageItemShown ? WITHOUT_USAGE : SIDEBAR_FOOTER_ACTIONS;
 }
 
@@ -27,6 +33,7 @@ const KEEP_ORDER: readonly SidebarFooterAction[] = [
   "add-project",
   "hosts",
   "usage",
+  "omp-stats",
   "help",
 ];
 

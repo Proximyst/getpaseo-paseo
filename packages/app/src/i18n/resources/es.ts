@@ -1436,6 +1436,9 @@ export const es: TranslationResources = {
       addProject: "Agregar proyecto",
       newWorkspace: "Nuevo espacio de trabajo",
       hosts: "Hosts",
+      ompStats: "Estadísticas de Oh My Pi",
+      stopOmpStats: "Detener las estadísticas de Oh My Pi",
+      ompStatsFailed: "No se pudieron abrir las estadísticas de Oh My Pi",
       settings: "Ajustes",
       closeSidebar: "Cerrar barra lateral",
       moreActions: "Más acciones",
@@ -3227,6 +3230,7 @@ export const es: TranslationResources = {
           description:
             "Elige qué filas aparecen en la parte inferior de la barra lateral y en qué orden. Añadir proyecto y la fila de iconos siempre se muestran",
         },
+        ompStats: "Mostrar las estadísticas de Oh My Pi en lugar de «Uso»",
         moveUp: "Mover hacia arriba",
         moveDown: "Mover hacia abajo",
       },

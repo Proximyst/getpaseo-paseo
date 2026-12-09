@@ -1414,6 +1414,9 @@ export const ja: TranslationResources = {
       addProject: "プロジェクトを追加",
       newWorkspace: "新しいワークスペース",
       hosts: "ホスト",
+      ompStats: "Oh My Pi の統計",
+      stopOmpStats: "Oh My Pi の統計を停止",
+      ompStatsFailed: "Oh My Pi の統計を開けませんでした",
       settings: "設定",
       closeSidebar: "サイドバーを閉じる",
       moreActions: "その他のアクション",
@@ -3190,6 +3193,7 @@ export const ja: TranslationResources = {
           description:
             "サイドバー下部に表示する行とその順序を選択します。プロジェクトを追加とアイコンの行は常に表示されます",
         },
+        ompStats: "「使用状況」の代わりに Oh My Pi の統計を表示",
         moveUp: "上に移動",
         moveDown: "下に移動",
       },

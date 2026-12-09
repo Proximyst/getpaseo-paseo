@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import ChartNoAxesColumn from "lucide-react-native/icons/chart-no-axes-column";
 import ChevronUp from "lucide-react-native/icons/chevron-up";
 import CircleGauge from "lucide-react-native/icons/circle-gauge";
 import CircleHelp from "lucide-react-native/icons/circle-question-mark";
@@ -7,6 +8,7 @@ import FolderPlus from "lucide-react-native/icons/folder-plus";
 import Plus from "lucide-react-native/icons/plus";
 import Server from "lucide-react-native/icons/server";
 import Settings from "lucide-react-native/icons/settings";
+import Square from "lucide-react-native/icons/square";
 import { withUnistyles } from "react-native-unistyles";
 import { HostStatusIcon } from "@/hosts/host-status-icon";
 import type { SidebarFooterAction } from "@/components/sidebar-footer-layout";
@@ -35,12 +37,16 @@ const ThemedServer = withUnistyles(Server);
 const ThemedCircleHelp = withUnistyles(CircleHelp);
 const ThemedSettings = withUnistyles(Settings);
 const ThemedPlus = withUnistyles(Plus);
+const ThemedChart = withUnistyles(ChartNoAxesColumn);
+const ThemedSquare = withUnistyles(Square);
 const addProjectLeading = <ThemedFolderPlus size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
 const usageLeading = <ThemedCircleGauge size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
 const hostsLeading = <ThemedServer size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
 const helpLeading = <ThemedCircleHelp size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
 const settingsLeading = <ThemedSettings size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
 const addHostLeading = <ThemedPlus size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
+const ompStatsLeading = <ThemedChart size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
+const stopOmpStatsLeading = <ThemedSquare size={ICON_SIZE.sm} uniProps={mutedIconMapping} />;
 
 const HOSTS_PAGE_ID = "hosts";
 const HELP_PAGE_ID = "help";
@@ -49,6 +55,7 @@ export interface SidebarFooterOverflowMenuProps {
   /** The footer actions that did not fit in the row, in row order. */
   actions: readonly SidebarFooterAction[];
   labels: { addProject: string; hosts: string; settings: string; usage: string };
+  ompStats: { active: boolean; label: string; toggle: () => void };
   onAddProject: () => void;
   onSettings: () => void;
   onAddHost: () => void;
@@ -64,6 +71,7 @@ export interface SidebarFooterOverflowMenuProps {
 export function SidebarFooterOverflowMenu({
   actions,
   labels,
+  ompStats,
   onAddProject,
   onSettings,
   onAddHost,
@@ -72,7 +80,6 @@ export function SidebarFooterOverflowMenu({
 }: SidebarFooterOverflowMenuProps): ReactElement {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const openUsage = useOpenSidebarUsage();
   const newAgentKeys = useShortcutKeys("paseo/project.open");
   const settingsKeys = useShortcutKeys("paseo/settings.toggle");
   const helpLabel = t("sidebar.help.trigger");
@@ -121,14 +128,16 @@ export function SidebarFooterOverflowMenu({
           </DropdownMenuItem>
         );
       case "usage":
+        return <UsageAction key={action} label={labels.usage} />;
+      case "omp-stats":
         return (
           <DropdownMenuItem
             key={action}
-            testID="sidebar-usage-icon"
-            leading={usageLeading}
-            onSelect={openUsage}
+            testID="sidebar-omp-stats"
+            leading={ompStats.active ? stopOmpStatsLeading : ompStatsLeading}
+            onSelect={ompStats.toggle}
           >
-            {labels.usage}
+            {ompStats.label}
           </DropdownMenuItem>
         );
       case "hosts":
@@ -188,6 +197,15 @@ export function SidebarFooterOverflowMenu({
         {actions.map(renderAction)}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function UsageAction({ label }: { label: string }) {
+  const openUsage = useOpenSidebarUsage();
+  return (
+    <DropdownMenuItem testID="sidebar-usage-icon" leading={usageLeading} onSelect={openUsage}>
+      {label}
+    </DropdownMenuItem>
   );
 }
 
