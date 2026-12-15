@@ -1,3 +1,4 @@
+import { isNightlyVersion } from "@getpaseo/protocol/release-track";
 import { isElectronRuntime } from "@/desktop/host";
 import { listenToDesktopEvent, type DesktopEventUnlisten } from "@/desktop/electron/events";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
@@ -237,7 +238,8 @@ export function formatVersionWithPrefix(version: string | null | undefined): str
 
 export function buildMacAppleSiliconDownloadUrl(version: string | null | undefined): string | null {
   const normalizedVersion = normalizeVersionForComparison(version);
-  if (!normalizedVersion) {
+  // Nightlies have no version tag; the download page links the newest one.
+  if (!normalizedVersion || isNightlyVersion(normalizedVersion)) {
     return null;
   }
 

@@ -3,6 +3,13 @@ import { useTranslation } from "react-i18next";
 import { listenToDesktopEvent, type DesktopEventUnlisten } from "@/desktop/electron/events";
 import { invokeDesktopCommand } from "@/desktop/electron/invoke";
 import { useDesktopIpcErrorReporter } from "@/desktop/hooks/desktop-ipc-error";
+import { getIsElectron } from "@/constants/platform";
+import { useAppSettings } from "@/hooks/use-settings";
+
+export function useSidebarOmpStatsEnabled(): boolean {
+  const { settings } = useAppSettings();
+  return getIsElectron() && settings.sidebarOmpStats;
+}
 
 interface OmpStatsChange {
   active: boolean;

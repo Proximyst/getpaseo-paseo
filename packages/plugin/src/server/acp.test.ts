@@ -335,6 +335,73 @@ describe("runAcpProvider", () => {
     },
   );
 
+  it.each(["replay", "skip"] as const)(
+    "keeps same-batch live updates separate from %s history at the load response",
+    async (history) => {
+      const sessionId = "connector-session";
+      const { connector } = connectorHarness({
+        handleRequest(runtime, request) {
+          if (request.method === "initialize") {
+            runtime.respond(request, {
+              protocolVersion: PROTOCOL_VERSION,
+              agentInfo: { name: "Test ACP", version: "2.0.0" },
+              agentCapabilities: { loadSession: true },
+            });
+            return true;
+          }
+          if (request.method !== "session/load") return false;
+          runtime.notify("session/update", { sessionId, update: textChunk("Historical") });
+          runtime.respond(request, { configOptions: [] });
+          runtime.notify("session/update", { sessionId, update: textChunk("Live ") });
+          runtime.notify("session/update", { sessionId, update: textChunk("reply") });
+          runtime.notify("session/update", {
+            sessionId,
+            update: textChunk("Explicit", "agent_message_chunk", "live-id"),
+          });
+          return true;
+        },
+      });
+      const connection = await runAcpProvider({
+        id: "ordered-load",
+        label: "Ordered Load",
+        connector,
+        acpOptions: {
+          loadReplayQuietPeriodMs: 100,
+          loadReplayEndsAtResponse: (agentInfo) => agentInfo?.version === "2.0.0",
+        },
+      }).connect({ versions: [1], capabilities: ["session.persistence"] });
+      const events: ProviderEvent[] = [];
+      connection.onEvent((event) => events.push(event));
+      try {
+        await connection.send({
+          ...openInput(),
+          history,
+          persistence: { version: 1, data: { sessionId } },
+        });
+        await waitForEvent(events, (event) => event.type === "session.ready");
+        await waitForEvent(
+          events,
+          (event) =>
+            event.type === "timeline.item" && event.item.id === '["agent_message_chunk","live-id"]',
+        );
+        const opened = events.findIndex((event) => event.type === "session.opened");
+        expect(timelineProjection(events.slice(0, opened))).toEqual(
+          history === "skip"
+            ? []
+            : [{ type: "assistant_message", id: "agent_message_chunk:1", text: "Historical" }],
+        );
+        const liveId = history === "skip" ? "agent_message_chunk:1" : "agent_message_chunk:2";
+        expect(timelineProjection(events.slice(opened))).toEqual([
+          { type: "assistant_message", id: liveId, text: "Live " },
+          { type: "assistant_message", id: liveId, text: "Live reply" },
+          { type: "assistant_message", id: '["agent_message_chunk","live-id"]', text: "Explicit" },
+        ]);
+      } finally {
+        await connection.close();
+      }
+    },
+  );
+
   it("keeps history that streams after session/load for longer than five quiet periods", async () => {
     const sessionId = "connector-session";
     const historyLength = 40;
@@ -1150,6 +1217,61 @@ lines.on("line", (line) => {
     });
     await connection.close();
   });
+
+  it.each(["completed", "failed"] as const)(
+    "drops a pending permission once the agent marks its tool call %s",
+    async (status) => {
+      const harness = connectorHarness();
+      const connection = await runAcpProvider({
+        id: "sdk-acp",
+        label: "SDK ACP",
+        connector: harness.connector,
+      }).connect({ versions: [1], capabilities: ["prompt.message", "permission"] });
+      const events: ProviderEvent[] = [];
+      connection.onEvent((event) => events.push(event));
+      await connection.send(openInput());
+      await waitForEvent(events, (event) => event.type === "session.ready");
+      const agent = harness.instances[1]!;
+      const toolCall = {
+        toolCallId: "tool-withdrawn",
+        title: "Reach example.org",
+        kind: "other" as const,
+        status: "pending" as const,
+      };
+      agent.notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "tool_call", ...toolCall },
+      });
+      const outcome = agent.request("session/request_permission", {
+        sessionId: "connector-session",
+        toolCall,
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
+        ],
+      });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.permission" && event.request.id === "permission:tool-withdrawn",
+      );
+
+      // The agent withdraws the request: its tool call ends without an answer.
+      agent.notify("session/update", {
+        sessionId: "connector-session",
+        update: { sessionUpdate: "tool_call_update", toolCallId: "tool-withdrawn", status },
+      });
+
+      await expect(outcome).resolves.toEqual({ outcome: { outcome: "cancelled" } });
+      await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.permission_resolved" &&
+          event.permissionId === "permission:tool-withdrawn",
+      );
+      await connection.close();
+    },
+  );
 
   it("rejects an explicit ACP permission option with the wrong behavior", async () => {
     const harness = connectorHarness();

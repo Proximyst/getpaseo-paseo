@@ -235,6 +235,10 @@ URI 中的 `password=` 总是优先于环境变量，因此你可以全局设置
 
 在桌面端或网页版的直接连接设置中输入密码。
 
+## 外部 MCP 客户端 {#external-mcp-clients}
+
+在 `daemon.mcpServer` 中配置 HTTP MCP 服务器。设置、认证及网络访问方式见[连接其他 MCP 客户端](/docs/mcp#connect-other-mcp-clients)。
+
 ## 不支持的上游设置 {#unsupported-upstream-settings}
 
 共享配置结构保留中继字段以维持兼容性。无论是启动时还是重新加载配置时，`daemon.relay` 和 `PASEO_RELAY_*` 都无法启用中继连接、配对或部署。支持的替代方式见[连接方式](/docs/connectivity)。

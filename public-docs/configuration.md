@@ -245,6 +245,10 @@ A `password=` in the URI always wins over the env var, so you can keep `PASEO_PA
 
 In the desktop or browser app, enter the password in the direct connection setup screen.
 
+## External MCP clients
+
+Configure the HTTP MCP server under `daemon.mcpServer`. See [Connect other MCP clients](/docs/mcp#connect-other-mcp-clients) for setup, authentication and network access.
+
 ## Unsupported upstream settings
 
 Shared schemas retain relay fields for compatibility. Neither `daemon.relay` nor `PASEO_RELAY_*` can enable relay connections, pairing, or deployment, at startup or through reload. See [Connectivity](/docs/connectivity) for the supported alternatives.

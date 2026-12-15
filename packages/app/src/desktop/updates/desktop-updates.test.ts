@@ -119,4 +119,11 @@ describe("desktop-updates helpers", () => {
     );
     expect(buildMacAppleSiliconDownloadUrl(null)).toBeNull();
   });
+
+  it("leaves a Nightly's Apple Silicon download to the download page", async () => {
+    const { buildMacAppleSiliconDownloadUrl } = await loadModuleForPlatform("web");
+
+    // Nightlies have no version tag; the download page links the newest one.
+    expect(buildMacAppleSiliconDownloadUrl("0.21.4-nightly.20261214.1")).toBeNull();
+  });
 });

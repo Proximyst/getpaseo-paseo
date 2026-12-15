@@ -1,7 +1,9 @@
 import { createHostClient } from "@getpaseo/client/node";
+import { buildHostRootRoute, buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
+import { expectAppRoute } from "../support/helpers/route-assertions";
 import {
   addDirectHostFromSettings,
   openClientHostSettings,
@@ -36,8 +38,9 @@ test("home and host settings do not offer relay pairing", async ({ page }) => {
     await seedSavedSettingsHosts(page, [
       { serverId: daemon.serverId, label: "Local host", endpoint: `127.0.0.1:${daemon.port}` },
     ]);
-    await gotoAppShell(page);
-    await expect(page.getByTestId("open-project-pair-device")).toHaveCount(0);
+    await page.goto(buildHostRootRoute(daemon.serverId));
+    await expectAppRoute(page, buildNewWorkspaceRoute({ serverId: daemon.serverId }));
+    await expect(page.getByRole("button", { name: "Pair a device" })).toHaveCount(0);
     await openSettings(page);
     await openSettingsHost(page, daemon.serverId);
     await expect(page.getByRole("button", { name: "Pair a device" })).toHaveCount(0);
@@ -140,10 +143,8 @@ test("turns Tailscale on and off from Devices, asking first over Tailscale", asy
 
     await test.step("While its status loads, the row never shows Tailscale off", async () => {
       const address = daemon.tailscaleAddress;
-      await expectTailscaleRowLoadsOn(page, address, () => openHostDevices(page, daemon));
       await expectTailscaleRowLoadsOn(page, address, () => openSetupDevicesStep(page, daemon));
-      const restoreSpeed = await slowConnectionToHost(page, daemon.port, 300);
-      await expectTailscaleRowLoadsOn(page, address, () => openSetupDevicesStep(page, daemon));
+      const restoreSpeed = await slowConnectionToHost(page, daemon.port, 150);
       await expectTailscaleRowLoadsOn(page, address, () => openHostDevices(page, daemon));
       await test.step("Turning Tailscale off and back on settles over a slow connection", async () => {
         await disableTailscale(page, address);

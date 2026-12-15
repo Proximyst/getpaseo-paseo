@@ -477,6 +477,7 @@ function useInboxQuery(
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    keepPreviousWhen: (previousKey) => previousKey[1] === hostId,
     enabled: active && Boolean(search),
     staleTimeMs: 30_000,
     retry: false,

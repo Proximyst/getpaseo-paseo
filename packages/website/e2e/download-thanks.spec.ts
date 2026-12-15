@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./fixtures";
 
 const LINUX_APPIMAGE =
-  /\/getpaseo\/paseo\/releases\/download\/v[^/]+\/Paseo-(?:[^/]+-)?x86_64\.AppImage$/;
+  /\/Proximyst\/getpaseo-paseo\/releases\/download\/v[^/]+\/Paseo-(?:[^/]+-)?x86_64\.AppImage$/;
 
 async function openDownloadPage(page: Page) {
   // Serve a stand-in file so the test never downloads a real release.
@@ -59,6 +59,22 @@ test("the download page offers Linux packages without unsupported distributions"
       'a[href*=".dmg"], a[href*=".exe"], a[href*=".apk"], a[href*="apps.apple.com"], a[href*="play.google.com"], a[href*="testflight.apple.com"]',
     ),
   ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Set up web access" })).toHaveAttribute(
+    "href",
+    "/docs/web-ui",
+  );
+});
+
+test("the Beta channel offers the Linux beta and the matching CLI tag", async ({ page }) => {
+  await openDownloadPage(page);
+  await page.getByRole("link", { name: "Beta", exact: true }).click();
+  await expect(page).toHaveURL(/\/download\?channel=beta$/);
+
+  const appImage = page.getByRole("link", { name: "AppImage", exact: true });
+  await expect(appImage).toHaveAttribute("href", /v0\.16\.0-beta\.1/);
+  await expect(
+    page.getByText("npm install -g @getpaseo/cli@beta && paseo", { exact: true }),
+  ).toBeVisible();
 });
 
 test("the homepage offers Linux rather than mobile store downloads", async ({ page }) => {

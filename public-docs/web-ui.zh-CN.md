@@ -6,7 +6,7 @@ nav: Web UI
 
 # 自托管 Web UI {#self-hosting-the-web-ui}
 
-Paseo 的 daemon 可以自己提供浏览器 Web 应用，地址与它已用于 API 的地址相同。你不需要使用托管在 [app.paseo.sh](https://app.paseo.sh) 的应用：让浏览器指向你自己的 daemon，就能获得完整的 UI，连接到你自己的 Agent，运行在你掌控的基础设施上。
+Paseo 的 daemon 可以在提供 API 的同一地址上提供浏览器应用。让浏览器访问你自己的 daemon，就能在自己掌控的基础设施上使用完整界面。
 
 以下情况适合这样做：
 

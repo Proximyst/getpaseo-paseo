@@ -6,15 +6,13 @@ nav: 快速上手
 
 # 快速上手 {#getting-started}
 
-> 本 fork 仅支持 Linux 桌面、浏览器和 CLI，使用直接连接或 SSH。以下未同步的译文保留上游背景；当前安装与连接方式以[英文指南](/docs)及仓库 README 为准。
+本 fork 是用于运行编程 Agent、编辑文件、审查改动和测试的开发环境。Agent 在 Linux 上运行。你可以通过 Linux 桌面应用、浏览器或 CLI 使用它；具体客户端支持的[连接方式](/docs/connectivity)包括直接连接、SSH 和本地 Unix 套接字。不支持 Docker、原生移动应用、中继、Windows 或 macOS。
 
-Paseo 是一个 Agent 开发环境，用于运行编程 Agent、编辑文件、审查改动和测试你的工作。Agent 运行在你的机器上；桌面端、移动端、网页端和 CLI 客户端让你随时随地工作。在下面选择安装方式。
+## Linux 桌面应用（推荐） {#desktop-app-recommended}
 
-## 桌面应用（推荐） {#desktop-app-recommended}
+从[本 fork 的 GitHub 发布页面](https://github.com/Proximyst/getpaseo-paseo/releases)下载 Linux 桌面安装包，或[从源码构建](https://github.com/Proximyst/getpaseo-paseo/blob/main/docs/development.md)。`getpaseo/paseo` 的上游发布不是本 fork 的构建。
 
-从 [paseo.sh/download](https://paseo.sh/download) 或 [GitHub releases 页面](https://github.com/getpaseo/paseo/releases)下载。打开即可使用。
-
-桌面应用自带 daemon 并会自动启动它，无需单独安装。首次启动时你会看到一个简短的启动画面，之后在手机上通过 **设置 → 你的主机 → 配对设备** 连接。
+桌面应用自带 daemon 并会自动启动，无需单独安装。
 
 ## 服务器 / CLI {#server--cli}
 
@@ -25,7 +23,7 @@ npm install -g @getpaseo/cli
 paseo
 ```
 
-Paseo 会在本地启动 daemon，然后询问是否启用端到端加密中继并打印配对二维码。如果你拒绝，可以通过 TCP、Tailscale 或其他 VPN 手动输入 daemon 地址。
+Paseo 会在本地启动 daemon。你可以在同一台机器上使用桌面应用或 CLI，通过可信的局域网或 VPN 直接连接，或从桌面应用或 CLI 通过 SSH 连接。不支持中继配对。
 
 daemon 还可以自己提供浏览器网页应用，这样你无需托管版应用也能使用完整界面。参见[自托管网页界面](/docs/web-ui)。
 
@@ -34,7 +32,7 @@ daemon 还可以自己提供浏览器网页应用，这样你无需托管版应�
 ## 接下来 {#where-next}
 
 - [运行并行任务](/docs/parallel-development)：在桌面应用中使用独立的 worktree、审查 diff 并测试改动。
-- [连接](/docs/connectivity)：通过中继或 Tailscale 连接。
+- [连接](/docs/connectivity)：直接连接、SSH 或 Tailscale。
 - [工作区](/docs/workspaces)：Paseo 所围绕的项目、工作区和会话模型。
 - [Provider](/docs/providers)：什么是 Provider，以及 Paseo 如何封装现有 CLI。
 - [编排](/docs/orchestration)：让一个 Agent 把工作委派给其他 Provider 和模型。

@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 import { PAGE_INSET_CLASS, PAGE_RAIL_CLASS } from "~/components/page-frame";
 import { SponsorsSection } from "~/components/sponsorship";
 import { getAlternativePages } from "~/data/alternative-pages";
-import { webAppUrl } from "~/downloads";
 import { useLocale, useLocalizePath } from "~/i18n";
 import { PLUGINS_LINKED } from "~/plugins/launch";
 
@@ -95,7 +94,7 @@ export function SiteFooter({ width = "default", sponsors = "footer" }: SiteFoote
         <p className={COLUMN_HEADING_CLASS}>{t("footer.download")}</p>
         <div className="space-y-2">
           {page("/download", t("footer.desktop"))}
-          <ExternalLink href={webAppUrl}>{t("footer.webApp")}</ExternalLink>
+          {page("/docs/web-ui", t("footer.webApp"))}
         </div>
       </div>
     </div>

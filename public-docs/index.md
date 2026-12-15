@@ -8,11 +8,11 @@ category: Getting started
 
 # Getting started
 
-This fork of Paseo is an agentic development environment for running coding agents, editing files, reviewing changes, and testing your work. Agents run on your Linux machines; Linux desktop, browser/web UI, and CLI clients connect directly or over SSH. Docker, native mobile apps, relay, Windows, and macOS are not supported.
+This fork of Paseo is an agentic development environment for running coding agents, editing files, reviewing changes, and testing your work. Agents run on Linux. Use the Linux desktop app, browser UI, or CLI with [direct, SSH, or local Unix-socket connections](/docs/connectivity), depending on the client. Docker, native mobile apps, relay, Windows, and macOS are not supported.
 
 ## Linux desktop app (recommended) {#desktop-app-recommended}
 
-Install a Linux desktop package from this fork's releases, or build it from source using the repository's development guide. Upstream downloads at paseo.sh and getpaseo/paseo are not fork builds.
+Install a Linux desktop package from the [fork's GitHub releases](https://github.com/Proximyst/getpaseo-paseo/releases), or [build it from source](https://github.com/Proximyst/getpaseo-paseo/blob/main/docs/development.md). Upstream releases in `getpaseo/paseo` are not fork builds.
 
 The desktop app bundles its own daemon and starts it automatically; no separate daemon install is required.
 

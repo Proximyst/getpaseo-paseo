@@ -101,7 +101,7 @@ describe("shouldAdmitAppUpdate", () => {
     expect(admitsStable({ ageHours: -48, bucket: MAX_BUCKET, rolloutHours: 0 })).toBe(true);
   });
 
-  it("admits beta, missing rollout hours, and a missing or unparseable release date", () => {
+  it("admits Beta, missing rollout hours, and a missing or unparseable release date", () => {
     const base = {
       intent: "automatic" as const,
       rolloutHours: 18,

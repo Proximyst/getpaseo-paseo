@@ -2,8 +2,6 @@ import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 import { Outlet, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReleaseChannels, ReleaseInfo } from "~/latest-release";
-import type { VisitorPlatform } from "~/platform";
-import { getVisitorPlatform } from "~/platform";
 import { getLatestRelease } from "~/release";
 import { getStarCount } from "~/stars";
 import { useLocale } from "~/i18n";
@@ -14,21 +12,17 @@ interface StarsContext {
 }
 
 const ReleaseCtx = createContext<ReleaseChannels>({
-  stable: {
-    version: "",
-    linuxAppImageAsset: "",
-  },
+  stable: null,
   beta: null,
 });
 const StarsCtx = createContext<StarsContext>({ stars: "" });
-const PlatformCtx = createContext<VisitorPlatform>("mac");
 
 const PLAUSIBLE_INIT_SCRIPT = {
   __html: `window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()`,
 };
 
 /** The latest stable release. Everything on the site points here by default. */
-export function useRelease(): ReleaseInfo {
+export function useRelease(): ReleaseInfo | null {
   return useContext(ReleaseCtx).stable;
 }
 
@@ -41,19 +35,10 @@ export function useStars(): StarsContext {
   return useContext(StarsCtx);
 }
 
-/** The platform the visitor is browsing from, resolved from the request user agent during SSR. */
-export function useVisitorPlatform(): VisitorPlatform {
-  return useContext(PlatformCtx);
-}
-
 export const Route = createRootRoute({
   loader: async () => {
-    const [release, stars, platform] = await Promise.all([
-      getLatestRelease(),
-      getStarCount(),
-      getVisitorPlatform(),
-    ]);
-    return { release, platform, ...stars };
+    const [release, stars] = await Promise.all([getLatestRelease(), getStarCount()]);
+    return { release, ...stars };
   },
   head: () => ({
     meta: [
@@ -79,11 +64,9 @@ function RootComponent() {
   return (
     <ReleaseCtx value={data.release}>
       <StarsCtx value={data}>
-        <PlatformCtx value={data.platform}>
-          <RootDocument>
-            <Outlet />
-          </RootDocument>
-        </PlatformCtx>
+        <RootDocument>
+          <Outlet />
+        </RootDocument>
       </StarsCtx>
     </ReleaseCtx>
   );

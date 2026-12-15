@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { HostRouteBootstrapBoundary } from "@/components/host-route-bootstrap-boundary";
 import { RetainedPanel } from "@/components/retained-panel";
+import { ShellLayoutFreezeBoundary } from "@/shell-layout/provider";
 import {
   type ActiveWorkspaceSelection,
   useActiveWorkspaceSelection,
@@ -36,6 +37,7 @@ import {
 } from "@/utils/host-route-browser";
 import { prepareWorkspaceTab } from "@/utils/prepare-workspace-tab";
 import { isWeb } from "@/constants/platform";
+import { WorkspaceSwitchDeck } from "@/mobile-panels/switch-cover";
 import { RenderProfile } from "@/utils/render-profiler";
 
 function getParamValue(value: string | string[] | undefined): string {
@@ -214,16 +216,18 @@ function WorkspaceDeck() {
   return (
     <RenderProfile id="WorkspaceDeck">
       <View style={styles.deck}>
-        {renderedEntries.map(({ selection, active }) => {
-          return (
-            <WorkspaceDeckEntry
-              key={getWorkspaceSelectionKey(selection)}
-              selection={selection}
-              active={active}
-              onUnmountInactive={unmountWorkspaceSelection}
-            />
-          );
-        })}
+        <WorkspaceSwitchDeck>
+          {renderedEntries.map(({ selection, active }) => {
+            return (
+              <WorkspaceDeckEntry
+                key={getWorkspaceSelectionKey(selection)}
+                selection={selection}
+                active={active}
+                onUnmountInactive={unmountWorkspaceSelection}
+              />
+            );
+          })}
+        </WorkspaceSwitchDeck>
       </View>
     </RenderProfile>
   );
@@ -252,6 +256,17 @@ function WorkspaceDeckEntry({
     }
   }, [onUnmountInactive, selection, shouldKeepMounted]);
 
+  const workspaceScreen = useMemo(
+    () => (
+      <WorkspaceScreen
+        serverId={selection.serverId}
+        workspaceId={selection.workspaceId}
+        isRouteFocused={active}
+      />
+    ),
+    [active, selection.serverId, selection.workspaceId],
+  );
+
   if (!shouldKeepMounted) {
     return null;
   }
@@ -261,11 +276,7 @@ function WorkspaceDeckEntry({
       active={active}
       testID={`workspace-deck-entry-${selection.serverId}:${selection.workspaceId}`}
     >
-      <WorkspaceScreen
-        serverId={selection.serverId}
-        workspaceId={selection.workspaceId}
-        isRouteFocused={active}
-      />
+      <ShellLayoutFreezeBoundary frozen={!active}>{workspaceScreen}</ShellLayoutFreezeBoundary>
     </RetainedPanel>
   );
 }

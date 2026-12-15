@@ -5,6 +5,7 @@ const path = require("path");
 const projectRoot = __dirname;
 const appNodeModulesRoot = path.resolve(projectRoot, "node_modules");
 const appSrcRoot = path.resolve(projectRoot, "src");
+const isWebProfilingBuild = process.env.PASEO_WEB_PROFILING === "1";
 const customWebPlatform = (process.env.PASEO_WEB_PLATFORM ?? "")
   .trim()
   .replace(/^\./, "")
@@ -16,6 +17,21 @@ if (!config.resolver.assetExts.includes("woff2")) {
 }
 // The suffix invalidates transform caches written before inline requires.
 config.cacheVersion = "inline-requires";
+
+if (isWebProfilingBuild) {
+  config.transformer.minifierConfig = {
+    ...config.transformer.minifierConfig,
+    keep_classnames: true,
+    keep_fnames: true,
+    mangle: {
+      ...(typeof config.transformer.minifierConfig?.mangle === "object"
+        ? config.transformer.minifierConfig.mangle
+        : {}),
+      keep_classnames: true,
+      keep_fnames: true,
+    },
+  };
+}
 
 // Inline requires: a named, default or namespace import becomes a `require` at each use, so a
 // module evaluates when the code that uses it first runs, not when the bundle loads. Cold start
@@ -89,7 +105,11 @@ function resolveWithCustomWebOverlay(context, moduleName, platform) {
   return defaultResolveRequest(context, moduleName, platform);
 }
 
-config.resolver.resolveRequest = (context, moduleName, platform) =>
-  resolveWithCustomWebOverlay(context, moduleName, platform);
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (isWebProfilingBuild && platform === "web" && moduleName === "react-dom/client") {
+    return defaultResolveRequest(context, "react-dom/profiling", platform);
+  }
+  return resolveWithCustomWebOverlay(context, moduleName, platform);
+};
 
 module.exports = config;

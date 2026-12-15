@@ -1,4 +1,5 @@
 import { en, type TranslationResources } from "./en";
+import { mcpServer } from "./mcp-server";
 import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
@@ -99,6 +100,8 @@ export const fr: TranslationResources = {
       workspacePlaceholder: "Rechercher des espaces de travail…",
       actionPlaceholder: "Rechercher des actions…",
       searchingFiles: "Recherche de fichiers…",
+      searchingArchived: "Recherche dans les archives…",
+      clearSearch: "Effacer la recherche",
       noMatches: "Aucun résultat",
       actions: "Actions",
       agent: "Agent",
@@ -106,12 +109,17 @@ export const fr: TranslationResources = {
       workspaces: "Espaces de travail",
       recentWorkspaces: "Espaces de travail récents",
       archivedWorkspaces: "Espaces de travail archivés",
+      moreArchivedAgents: "Plus d’agents archivés",
+      moreArchivedWorkspaces: "Plus d’espaces de travail archivés",
+      recentlyArchived: "Archivés récemment",
+      showAllArchived: "Afficher toutes les archives",
+      showAllArchivedAgents: "Afficher tous les agents archivés",
       archivedPlaceholder: "Rechercher dans les archives...",
-      archivedCut: "{{count}} plus récents affichés. Tapez pour chercher.",
-      archivedMatchesCut: "{{count}} résultats récents affichés. Précisez.",
+      noArchivedWorkspaces: "Aucun espace de travail archivé",
       tabs: {
         all: "Tout",
         workspaces: "Espaces de travail",
+        archived: "Archivés",
         actions: "Actions",
       },
       newAgent: "Nouvel agent",
@@ -345,7 +353,6 @@ export const fr: TranslationResources = {
   },
   archivedAgents: {
     title: "Agents archivés",
-    placeholder: "Rechercher des agents archivés...",
     empty: "Aucun agent archivé",
     showAll: "Tout afficher",
     loading: "Chargement...",
@@ -801,6 +808,7 @@ export const fr: TranslationResources = {
         preparingTerminal: "Préparation de l’onglet de terminal…",
         preparingTerminalTooltip: "Préparation du terminal…",
         newBrowser: "Nouveau navigateur",
+        reopenClosedTab: "Rouvrir l’onglet fermé",
         maximizePane: "Agrandir le panneau",
         restorePane: "Restaurer le panneau",
         closePane: "Fermer le panneau",
@@ -833,6 +841,9 @@ export const fr: TranslationResources = {
           "Agent rechargé, mais l’historique du fournisseur ne correspond pas à cette conversation, il n’a donc pas été synchronisé",
         failedToReloadAgent: "Impossible de recharger l’agent",
         failedToCloseAgent: "Impossible de fermer l’agent",
+        agentArchived: "Agent archivé",
+        agentsArchivedCount: "{{count}} agents archivés",
+        undoArchive: "Annuler",
       },
       confirmations: {
         unsavedTitle: "Modifications non enregistrées",
@@ -1095,6 +1106,10 @@ export const fr: TranslationResources = {
           deletedLines: "{{count}} lignes supprimées",
           unpushedCommit: "{{count}} commit non poussé",
           unpushedCommits: "{{count}} commits non poussés",
+          runningAgent:
+            "{{count}} agent en cours sera arrêté (Annuler ne peut pas reprendre un tour arrêté)",
+          runningAgents:
+            "{{count}} agents en cours seront arrêtés (Annuler ne peut pas reprendre un tour arrêté)",
         },
       },
       diff: {
@@ -1408,8 +1423,6 @@ export const fr: TranslationResources = {
     },
     filterEmpty: {
       title: "Aucun espace de travail ne correspond",
-      description:
-        "Modifiez ou effacez les filtres de la barre latérale pour afficher les espaces de travail.",
       clear: "Effacer les filtres",
     },
     archived: {
@@ -1420,6 +1433,13 @@ export const fr: TranslationResources = {
     },
     pinned: {
       title: "Épinglés",
+    },
+    noProject: {
+      title: "Sans projet",
+      createWorkspace: "Créer un espace de travail sans projet",
+    },
+    plugins: {
+      title: "Plugins",
     },
     host: {
       noHost: "Aucun hôte",
@@ -1435,6 +1455,7 @@ export const fr: TranslationResources = {
       ompStatsFailed: "Impossible d’ouvrir les statistiques d’Oh My Pi",
       settings: "Paramètres",
       closeSidebar: "Fermer la barre latérale",
+      more: "Plus",
       moreActions: "Plus d’actions",
     },
     footer: {
@@ -1496,7 +1517,19 @@ export const fr: TranslationResources = {
       confirmations: {
         removeTitle: "Retirer le projet ?",
         removeMessage:
-          "Retirer « {{projectName}} » de la barre latérale ?\n\nLes fichiers sur le disque ne seront pas modifiés.",
+          "Retirer « {{projectName}} » ?\n\nCela retirera le projet de Paseo. Les fichiers sur le disque ne seront pas modifiés.",
+        removeMessageWithWorkspaces:
+          "Retirer « {{projectName}} » ?\n\nCela archivera {{workspaces}} et fermera les terminaux. Les fichiers sur le disque ne seront pas modifiés.",
+        removeMessageWithAgents:
+          "Retirer « {{projectName}} » ?\n\nCela archivera {{workspaces}} et {{agents}}, et fermera les terminaux. Les fichiers sur le disque ne seront pas modifiés.",
+        removeMessageWithRunningAgents:
+          "Retirer « {{projectName}} » ?\n\nCela archivera {{workspaces}} et arrêtera {{runningAgents}} (en archivant {{agents}} et en fermant les terminaux). Les fichiers sur le disque ne seront pas modifiés.",
+        workspaceCount_one: "{{count}} espace de travail",
+        workspaceCount_other: "{{count}} espaces de travail",
+        agentCount_one: "{{count}} agent",
+        agentCount_other: "{{count}} agents",
+        runningAgentCount_one: "{{count}} agent en cours",
+        runningAgentCount_other: "{{count}} agents en cours",
         removeConfirm: "Retirer",
         cancel: "Annuler",
       },
@@ -1507,7 +1540,8 @@ export const fr: TranslationResources = {
       },
       empty: {
         title: "Aucun projet pour l’instant",
-        description: "Ajoutez un projet pour commencer",
+        addProjectDescription: "Ouvrir un dossier ou dépôt",
+        importSessionDescription: "Reprendre une session d’agent passée",
       },
     },
     workspace: {
@@ -1590,6 +1624,7 @@ export const fr: TranslationResources = {
       branch: "Branche",
       baseNotApplicable: "Non applicable",
       host: "Hôte",
+      noProject: "Sans projet",
     },
     titlePlaceholder: "Titre (facultatif)",
     errors: {
@@ -1601,6 +1636,7 @@ export const fr: TranslationResources = {
         "{{branch}} est extraite dans le répertoire du projet. Choisissez Répertoire du projet pour y travailler, ou créez une branche à partir d’elle.",
       branchInWorktree:
         "{{branch}} est extraite dans {{path}}. Choisissez ce worktree dans Worktree existant, ou créez une branche à partir d’elle.",
+      noProjectUnsupported: "Mettez à jour l’hôte pour démarrer un espace de travail sans projet.",
     },
     tooltips: {
       project: "Choisir le projet",
@@ -1856,26 +1892,6 @@ export const fr: TranslationResources = {
       loading: "Chargement des journaux du daemon…",
       unavailable: "Aucun journal du daemon disponible.",
       loadFailed: "Impossible de charger les journaux du daemon : {{message}}",
-    },
-  },
-  openProject: {
-    tiles: {
-      addProject: {
-        title: "Ajouter un projet",
-        description: "Ouvrez un dossier sur votre machine",
-      },
-      importSession: {
-        title: "Importer une session",
-        description: "Ouvrez une session Claude Code, Codex ou autre lancée dans un terminal",
-      },
-      setupProviders: {
-        title: "Configurer les fournisseurs",
-        description: "Configurez Claude Code, Codex et plus encore",
-      },
-      pairDevice: {
-        title: "Associer un appareil",
-        description: "Connectez votre téléphone à ce daemon",
-      },
     },
   },
   projectPicker: {
@@ -3174,11 +3190,8 @@ export const fr: TranslationResources = {
       updates: {
         label: "Mises à jour de l’application",
         readyToInstall: "Prête à installer : {{version}}",
-        downloadTitle: "Télécharger la mise à jour de l’app de bureau",
         downloadMessage: "La mise à jour de Paseo sera téléchargée et installée sur cet ordinateur",
         downloadConfirm: "Télécharger et installer",
-        download: "Télécharger",
-        downloadTo: "Télécharger {{version}}",
         downloading: "Téléchargement…",
         installTitle: "Installer la mise à jour de l’app de bureau",
         installMessage: "Paseo sera mis à jour sur cet ordinateur",
@@ -3203,6 +3216,7 @@ export const fr: TranslationResources = {
           midnight: "Minuit",
           claude: "Claude",
           ghostty: "Ghostty",
+          nikus: "Nikus",
           pureBlack: "Noir pur",
           auto: "Système",
         },
@@ -3222,10 +3236,13 @@ export const fr: TranslationResources = {
           unavailable:
             "La vue sélectionnée est indisponible ou désactivée. La vue par défaut est affichée.",
         },
+        actions: {
+          title: "Boutons de la barre latérale",
+        },
         header: {
           title: "En-tête",
           description:
-            "Choisissez les éléments affichés en haut de la barre latérale et leur ordre",
+            "Choisissez les éléments des plugins affichés sous les boutons de la barre latérale et leur ordre",
         },
         footer: {
           title: "Pied de page",
@@ -3233,6 +3250,12 @@ export const fr: TranslationResources = {
             "Choisissez les lignes affichées en bas de la barre latérale et leur ordre. « Ajouter un projet » et la rangée d’icônes restent toujours visibles",
         },
         ompStats: "Afficher les statistiques d’Oh My Pi à la place d’« Utilisation »",
+        plugins: {
+          title: "Plugins",
+        },
+        more: {
+          title: "Menu Plus",
+        },
         moveUp: "Monter",
         moveDown: "Descendre",
       },
@@ -3309,6 +3332,7 @@ export const fr: TranslationResources = {
         archiveWorkspace: "Archiver l’espace de travail",
         newTab: "Nouvel onglet",
         closeCurrentTab: "Fermer l’onglet actuel",
+        reopenClosedTab: "Rouvrir l’onglet fermé",
         jumpToWorkspace: "Aller à l’espace de travail",
         switchRecentWorkspace: "Basculer vers un espace de travail récent",
         switchRecentWorkspaceReverse: "Basculer vers un espace de travail récent (sens inverse)",
@@ -3331,6 +3355,7 @@ export const fr: TranslationResources = {
         newTerminal: "Nouveau terminal",
         searchFiles: "Rechercher des fichiers",
         toggleCommandCenter: "Afficher/masquer la palette de commandes",
+        showArchived: "Afficher les archives",
         showKeyboardShortcuts: "Afficher les raccourcis clavier",
         toggleLeftSidebar: "Afficher/masquer la barre latérale gauche",
         toggleRightSidebar: "Afficher/masquer la barre latérale de l’explorateur",
@@ -3939,6 +3964,8 @@ export const fr: TranslationResources = {
         saving: "Enregistrement…",
         cancel: "Annuler",
       },
+      dangerZone: "Zone de danger",
+      removeHint: "Retire ce projet de Paseo sans supprimer les fichiers sur le disque",
     },
   },
   externalProtocolPrompt: {
@@ -3960,4 +3987,5 @@ export const fr: TranslationResources = {
       cancel: "annuler",
     },
   },
+  mcpServer: mcpServer.fr,
 };

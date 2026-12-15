@@ -55,6 +55,7 @@ export async function loadRealDaemonState(): Promise<RealDaemonState> {
 
 export interface DesktopRuntimeConfig {
   serverId: string;
+  releaseChannel?: string;
   updateMode?: "automatic" | "notify" | "off";
   updateAvailable?: boolean;
   latestVersion?: string;
@@ -144,6 +145,7 @@ export async function installDesktopRuntime(
   await page.addInitScript((cfg) => {
     // Mutable state shared across IPC calls within this page
     let manageDaemon = cfg.manageBuiltInDaemon ?? false;
+    let releaseChannel = cfg.releaseChannel ?? "stable";
     let updateMode = cfg.updateMode ?? "automatic";
     let daemonRunning = true;
     let currentPid: number | null = cfg.daemonPid ?? null;
@@ -260,13 +262,16 @@ export async function installDesktopRuntime(
 
     function buildDesktopSettings() {
       return {
-        releaseChannel: "stable",
+        releaseChannel,
         updates: { mode: updateMode },
         daemon: { manageBuiltInDaemon: manageDaemon, keepRunningAfterQuit: true },
       };
     }
 
     function patchDesktopSettings(args?: Record<string, unknown>) {
+      if (args?.releaseChannel === "stable" || args?.releaseChannel === "beta") {
+        releaseChannel = args.releaseChannel;
+      }
       const updates = args?.updates;
       if (
         updates !== null &&
@@ -304,7 +309,7 @@ export async function installDesktopRuntime(
         openTarget: (input: DesktopEditorOpenRecord) => Promise<void>;
       };
     } = {
-      platform: "darwin",
+      platform: "linux",
       invoke: async (command: string, args?: Record<string, unknown>) => {
         if (command === "check_app_update") {
           window.__capturedUpdateChecks?.push({

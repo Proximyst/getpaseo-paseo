@@ -1,4 +1,5 @@
 name: Desktop Release
+run-name: ${{ format('Desktop Release {0}', github.event.inputs.tag || github.ref_name) }}
 
 on:
   push:

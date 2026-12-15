@@ -243,7 +243,7 @@ Paseo 为客户端代码提供以下模块：
 
 ### 跨平台规则 {#cross-platform-rules}
 
-客户端代码通过 React Native Web 在 iOS、Android 和浏览器中运行。在浏览器中正常、在手机上崩溃的组件是最常见的插件 bug。规则如下：
+Linux 桌面端和浏览器通过 React Native Web 渲染插件界面。SDK 保留上游平台 API 以维持兼容性，但本 fork 不发布原生移动客户端。
 
 | 应该                                                                                                                                 | 不应该                                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
@@ -256,13 +256,13 @@ Paseo 为客户端代码提供以下模块：
 
 ### 未捕获的错误 {#uncaught-errors}
 
-在 iOS 和 Android 上，React Native 把从按压处理函数、定时器、动画帧或微任务中抛出的错误视为致命错误：release 版应用会直接退出。当错误的调用栈中有插件代码的帧时，Paseo 会捕获这个错误。应用记录 `[Plugins] Uncaught error in <host>/<plugin>` 并继续运行。渲染和 effect 中的错误仍由插件的错误边界处理。
+在上游原生客户端中，React Native 把从按压处理函数、定时器、动画帧或微任务中抛出的错误视为致命错误：release 版应用会直接退出。当错误的调用栈中有插件代码的帧时，Paseo 会捕获这个错误。应用记录 `[Plugins] Uncaught error in <host>/<plugin>` 并继续运行。渲染和 effect 中的错误仍由插件的错误边界处理。
 
 Paseo 通过源 URL `paseo-plugin://<host>/<plugin>/index.client.js` 识别插件代码。客户端包用 `new Function` 编译的代码也会获得源 URL。其他编译出的代码在 Hermes 上没有源 URL，所以它的错误仍然是致命的。这包括 `eval`、`globalThis.Function`，以及在已编译代码内部调用 `new Function` 生成的代码。如果你用这些方式编译代码，请在源码末尾加上 `//# sourceURL=paseo-plugin://<plugin-id>/<file>.js`。
 
 ### 播放音频 {#play-audio}
 
-调用 `client.playAudio({ base64, mimeType }): Promise<void>` 在当前客户端（浏览器、Electron、iOS 或 Android）上播放音频文件。传入插件 RPC 返回的 base64 文件即可；不需要浏览器全局对象或平台检查。
+调用 `client.playAudio({ base64, mimeType }): Promise<void>` 在当前的 Linux 桌面端或浏览器中播放音频文件。传入插件 RPC 返回的 base64 文件即可；不需要浏览器全局对象或平台检查。
 
 ```ts
 const audio = await client.rpc(renderSpeech, { text: "Your agent needs you" });
@@ -298,11 +298,10 @@ export async function openDocumentation() {
 
 请直接在用户交互中调用该函数，以便浏览器允许打开新标签页。
 
-| 平台          | 外部链接                                                      | `navigation.openBrowser`             |
-| ------------- | ------------------------------------------------------------- | ------------------------------------ |
-| Electron      | HTTP(S) 打开系统浏览器；自定义应用协议经过确认弹窗            | 可用；创建一个本地工作区浏览器标签页 |
-| 浏览器 Web    | 带 `noopener,noreferrer` 的新标签页；浏览器处理自定义应用协议 | `undefined`                          |
-| iOS / Android | HTTP(S) 交给系统处理；自定义应用协议经过应用内确认弹窗        | `undefined`                          |
+| 平台       | 外部链接                                                      | `navigation.openBrowser`             |
+| ---------- | ------------------------------------------------------------- | ------------------------------------ |
+| Electron   | HTTP(S) 打开系统浏览器；自定义应用协议经过确认弹窗            | 可用；创建一个本地工作区浏览器标签页 |
+| 浏览器 Web | 带 `noopener,noreferrer` 的新标签页；浏览器处理自定义应用协议 | `undefined`                          |
 
 可导航的 `paseo://` 链接（例如 `paseo://h/<serverId>/agent/<agentId>`）在所有平台上都在 Paseo 应用内直接导航，而不会跳转到操作系统。
 
@@ -878,6 +877,30 @@ export default function contribute(client: PluginClientContext) {
 
 `addSidebarView({ id, title, description?, Component })` 注册可替换侧边栏内容区域的视图，并返回清理函数。用户在设置的侧边栏页面中选择视图；注册不会激活它。视图属性、基于引用的查询与操作、设备状态和主题令牌见[构建侧边栏视图](sidebar-views.md)。
 
+`client.sidebarView`（`PluginSidebarViewController`）允许插件检查并切换自己已注册的侧边栏视图以及 `"default"`：
+
+- `isActive(viewId)`：当该视图（或 `"default"`）当前处于激活状态时返回 `true`；不属于当前插件安装的视图 ID 始终返回 `false`。
+- `select(viewId)`：切换到当前插件已注册的 `viewId`（或 `"default"`）。传入未归属当前插件的视图 ID 会拒绝并保持当前视图不变。
+- `selectDefault()`：恢复为 `"default"`。
+- `toggle(viewId)`：若 `viewId` 未激活则激活它，若已激活则切回 `"default"`。
+- `subscribe(listener)`：在激活的侧边栏视图选择变化时通知回调并返回清理函数；插件停止时 Paseo 也会自动清理订阅。
+
+```ts
+const stop = client.addSidebarView({
+  id: "agents",
+  title: "Agents",
+  Component: AgentsView,
+});
+
+const unsub = client.sidebarView.subscribe(() => {
+  if (client.sidebarView.isActive("agents")) {
+    // 响应视图激活。
+  }
+});
+
+await client.sidebarView.toggle("agents");
+```
+
 ## 界面和侧边栏项 {#screens-and-sidebar-items}
 
 界面是一整页的插件 UI。侧边栏项是 Paseo 在侧边栏顶部或底部渲染的组件；按下它时做什么由它决定。先注册界面，再注册一个打开它的项：
@@ -939,7 +962,7 @@ export default function contribute(client: PluginClientContext) {
 
 | 字段         | 含义                                                                                                                                                                                                                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `theme`      | 当前 Paseo 主题的带类型 `PluginTheme` 颜色令牌。                                                                                                                                                                                                                                       |
+| `theme`      | 当前 Paseo 主题的带类型 `PluginTheme` 颜色和字体大小令牌。                                                                                                                                                                                                                             |
 | `host`       | 所选主机的 `id` 和显示用的 `label`。                                                                                                                                                                                                                                                   |
 | `layout`     | `compact` 以及 `ios`、`android` 或 `web` 平台。                                                                                                                                                                                                                                        |
 | `params`     | 打开界面时传入的参数，键和值都是字符串。没有参数时为 `{}`。                                                                                                                                                                                                                            |
@@ -1164,8 +1187,7 @@ export function IssueActions({ theme }: PluginSurfaceProps) {
 
 ### Markdown {#markdown}
 
-从 `@getpaseo/plugin/client/ui` 导入 `Markdown`，即可在网页、iOS 和 Android 上
-使用 Paseo 的 Markdown 样式渲染字符串：
+从 `@getpaseo/plugin/client/ui` 导入 `Markdown`，即可在 Linux 桌面端和浏览器中使用 Paseo 的样式渲染 Markdown 字符串：
 
 ```tsx
 import { Markdown } from "@getpaseo/plugin/client/ui";
@@ -1445,6 +1467,19 @@ client.addWorkspacePanel({ id: "review", title: "Review", icon: { svg: reviewIco
 
 未知的 Provider 会渲染 Paseo 的标准 Provider 回退图标。
 
+`ProjectIcon` 用于渲染项目配置的图标或其确定性首字母占位符。请与 `ProviderIcon` 一同从 `@getpaseo/plugin/client/ui` 导入。
+
+```tsx
+<ProjectIcon project={project} size={18} />
+```
+
+| 属性          | 类型         | 是否必填 | 行为                                                           |
+| ------------- | ------------ | -------- | -------------------------------------------------------------- |
+| `project`     | `ProjectRef` | 是       | 目标项目引用（包含 `hostId` 与 `id`，从 Paseo 宿主状态解析）。 |
+| `size`        | `number`     | 否       | 图标的宽度和高度（单位 px）。默认为 16。                       |
+| `displayName` | `string`     | 否       | 首字母占位符的回退名称。默认使用宿主上的项目名称。             |
+| `testID`      | `string`     | 否       | 透传给图标容器的可选测试标识符。                               |
+
 ## 聊天底部栏项 {#chat-footer-items}
 
 `client.addChatFooterItem({ id, Component })` 会在插件所在主机上每个可交互的滚动聊天底部注册一个按 Agent 渲染的组件，并返回一个清理函数。适用于随对话一起滚动、而不是固定悬停在 Composer 上方的实时 Agent 状态、后续提示或操作卡片。
@@ -1598,9 +1633,9 @@ daemon 会根据发起调用的插件会话写入 `pluginId`，并拒绝来自�
 
 ## 主题与布局 {#theme-and-layout}
 
-插件 UI 运行在桌面、浏览器、iOS 和 Android 上，适用于每一个 Paseo 主题。`theme` 是由当前宿主主题映射而来的带类型 `PluginTheme`。颜色和间距必须来自这些属性。写死的颜色和没有样式的 `Text` 会在宿主主题变化时出问题。
+插件 UI 在 Linux 桌面端和浏览器上运行，适用于每一个 Paseo 主题。`theme` 是由当前宿主主题映射而来的带类型 `PluginTheme`。颜色和间距必须来自这些属性。写死的颜色和没有样式的 `Text` 会在宿主主题变化时出问题。
 
-当 `theme` 或 `layout.compact` 变化时，请重新创建样式。
+当 `theme` 或 `layout.compact` 变化时，请重新创建样式。`theme.fontSize` 提供 `PluginFontSizes` 令牌（`sm`、`base`、`lg`、`xl`、`"2xl"`、`"3xl"`、`"4xl"`、`content` 与 `code`），会随 设置 > 外观 中的界面、内容与代码字号设置响应式缩放。由于在较旧的 Paseo 应用中 `theme.fontSize` 为可选字段，请提供数值回退（例如 `theme.fontSize?.base ?? 14`）。
 
 | 键                              | 必须用于           | 用于                            |
 | ------------------------------- | ------------------ | ------------------------------- |
@@ -1615,6 +1650,15 @@ daemon 会根据发起调用的插件会话写入 `pluginId`，并拒绝来自�
 | `theme.colors.statusSuccess`    | 成功反馈           | 成功消息和指示器                |
 | `theme.colors.statusWarning`    | 警告反馈           | 警告消息和指示器                |
 | `theme.colors.statusDanger`     | 失败文字           | 错误消息和破坏性操作的文字      |
+| `theme.fontSize?.sm`            | 小号标签           | 说明文字与紧凑元数据            |
+| `theme.fontSize?.base`          | 正文字号           | 默认标签、列表项与按钮          |
+| `theme.fontSize?.lg`            | 子标题             | 分区标题                        |
+| `theme.fontSize?.xl`            | 界面标题           | 面板与界面标题                  |
+| `theme.fontSize?.["2xl"]`       | 大号标题           | 大号分区标题                    |
+| `theme.fontSize?.["3xl"]`       | 醒目标题           | 超大号标题                      |
+| `theme.fontSize?.["4xl"]`       | 主视觉数值         | 大号指标或主视觉标题            |
+| `theme.fontSize?.content`       | 阅读正文           | 随“内容”字号设置缩放            |
+| `theme.fontSize?.code`          | 等宽代码块         | 随“代码”字号设置缩放            |
 | `layout.compact`                | 内边距和堆叠       | 在移动端和较窄的窗口中为 `true` |
 | `layout.platform`               | 特定于平台的行为   | `ios`、`android` 或 `web`       |
 
@@ -1933,11 +1977,11 @@ const [state, setState] = useTabState(tab, schema, { view: "preview" });
 | 字段                 | 类型                                                                           |
 | -------------------- | ------------------------------------------------------------------------------ |
 | `id`                 | `string`                                                                       |
-| `projectId`          | `string`                                                                       |
-| `projectDisplayName` | `string`                                                                       |
-| `projectRootPath`    | `string`                                                                       |
+| `projectId`          | `string \| null`                                                               |
+| `projectDisplayName` | `string \| null`                                                               |
+| `projectRootPath`    | `string \| null`                                                               |
 | `directory`          | `string`                                                                       |
-| `projectKind`        | `"git" \| "non_git" \| "directory"`                                            |
+| `projectKind`        | `"git" \| "non_git" \| "directory" \| null`                                    |
 | `kind`               | `"directory" \| "local_checkout" \| "checkout" \| "worktree"`                  |
 | `name`               | `string`                                                                       |
 | `title`              | `string \| null`                                                               |
@@ -1947,6 +1991,8 @@ const [state, setState] = useTabState(tab, schema, { view: "preview" });
 | `diffStat`           | `{ additions: number; deletions: number } \| null`                             |
 | `parentWorkspace`    | `WorkspaceRef \| null`                                                         |
 | `metadata`           | `Readonly<Record<string, JsonValue>>`                                          |
+
+工作区可以不属于任何项目。此时它的 `project` 引用和 `project*` 字段为 `null`。
 
 Agent 快照字段：
 
@@ -2329,7 +2375,7 @@ const ref = useRef<HtmlFrameHandle>(null);
 
 ## Command Center 条目 {#command-center-items}
 
-在 macOS 上按 **⌘K**，在 Windows 和 Linux 上按 **Ctrl+K** 打开 Command Center，然后搜索条目标题。
+在 Linux 上按 **Ctrl+K** 打开 Command Center，然后搜索条目标题。
 
 注册一个操作，并在回调中打开一个面板：
 
@@ -3450,7 +3496,7 @@ Composer 菜单、搜索选择器、选中后的胶囊、草稿状态和提交�
 
 连接中断时，客户端插件的注册、已挂载界面、本地状态和查询缓存会保留。通过原有的 `DaemonClient` 对象重新连接时，未变化的安装会保留，其设置会刷新。请使用 SDK 观察快照刷新其他 daemon 状态；未变化的安装不会再次运行初始化函数。调用 daemon 仍然依赖连接。
 
-切换连接（例如从直连切换到中继）目前会替换 `DaemonClient` 对象并重新安装客户端插件。重新加载、插件包或版本要求变化、停用、移除插件和移除主机也会销毁受影响的安装，并清除其查询状态。如果替换安装求值失败，它的贡献将不可用。
+切换到另一个连接会替换 `DaemonClient` 对象并重新安装客户端插件。重新加载、插件包或版本要求变化、停用、移除插件和移除主机也会销毁受影响的安装，并清除其查询状态。如果替换安装求值失败，它的贡献将不可用。
 
 工作区面板和 Command Center 条目仍然限定在当前活动的主机和确切的缓存上下文中。已经恢复的面板
 标签页会保持“不可用”状态，直到与之匹配的贡献重新出现或用户关闭它。面板的渲染失败会被限制在插件的错误
@@ -3563,6 +3609,9 @@ paseo plugin reload my-plugin
 paseo plugin logs my-plugin
 paseo plugin disable my-plugin
 paseo plugin enable my-plugin
+paseo plugin require my-plugin
+paseo plugin unrequire my-plugin
+paseo plugin unrequire my-plugin --offline
 paseo plugin remove my-plugin
 ```
 
@@ -3614,6 +3663,16 @@ Git 和 npm 来源，它会删除托管文件。安装时的 `--id` 就是运行
 daemon 级别的 **启用插件** 开关位于 **设置 → 插件** 下。只有当这个开关和插件自身的启用状态都打开时，已配置的插件才会运行，否则它会保持 `disabled`。
 
 这个开关是 `config.json` 中根级的 `pluginsEnabled` 字段。修改后请运行 `paseo reload --json`。启用会启动所有自身 `enabled` 值不为 `false` 的已配置插件；停用会拆除所有插件。不需要重启 daemon。手动编辑的插件来源条目不会被重新加载；这些请使用插件生命周期命令。
+
+## 必需插件 {#required-plugins}
+
+如果 daemon 不能在缺少某个插件的情况下运行（例如提供启动包装沙盒的插件），可以将该已安装且正在运行的插件设为必需插件。在 **设置 → 插件** 中打开该插件的三点菜单并切换 **必需**，运行 `paseo plugin require <id>`，或在 `config.json` 的 `plugins` 条目中加入 `"required": true`。
+
+- **启动**：如果 `pluginsEnabled` 不为 `true`，或者任何已启用的必需插件编译、加载或初始化失败，daemon 会拒绝启动。定时任务会等待插件启动完成后再派发。
+- **运行时**：如果正在运行的必需插件意外退出，daemon 会关闭已打开的 Agent 和终端，并以非零退出码停止，且不会自动重启。
+- **重新加载与更新**：重新加载必需插件前，Paseo 会先编译并校验磁盘上的源码，再停止正在运行的进程。如果旧进程停止后新进程仍无法启动，daemon 会停止运行以保持 fail-closed。
+- **主动更改**：停用或移除必需插件会清除其 `required` 标记并正常停止插件，不会停止 daemon。当存在已启用的必需插件时，关闭 `pluginsEnabled` 会被拒绝。
+- **离线恢复**：如果必需插件导致 daemon 无法启动，请先修复该插件，或者运行 `paseo plugin unrequire <id> --offline`（或在 `config.json` 中移除 `"required": true`），然后再启动 daemon。
 
 ## 加载失败 {#load-failures}
 

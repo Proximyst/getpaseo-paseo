@@ -238,6 +238,16 @@ describe("daemon-manager commands", () => {
         intent: "manual",
       });
 
+      await createDaemonCommandHandlers().check_app_update({
+        intent: "manual",
+        releaseChannel: "nightly",
+      });
+      expect(mocks.checkForAppUpdate).toHaveBeenLastCalledWith({
+        currentVersion: "1.2.3",
+        releaseChannel: "stable",
+        intent: "manual",
+      });
+
       await createDaemonCommandHandlers().check_app_update({ intent: "automatic" });
       expect(mocks.checkForAppUpdate).toHaveBeenLastCalledWith({
         currentVersion: "1.2.3",

@@ -67,7 +67,7 @@ describe("desktop-settings", () => {
       JSON.stringify({
         version: 1,
         settings: {
-          releaseChannel: "nightly",
+          releaseChannel: "weekly",
           daemon: {
             manageBuiltInDaemon: "sometimes",
             keepRunningAfterQuit: false,
@@ -88,6 +88,34 @@ describe("desktop-settings", () => {
         keepRunningAfterQuit: false,
       },
     });
+  });
+
+  it("falls back to Stable for a stored Nightly preference and persists a new Beta choice", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    await writeFile(
+      settingsFilePath(userDataPath),
+      JSON.stringify({
+        version: 1,
+        settings: { releaseChannel: "nightly", updates: { mode: "notify" } },
+        migrations: {
+          legacyRendererSettingsImported: true,
+          daemonStopOnQuitDefaultApplied: true,
+        },
+      }),
+    );
+    const store = createDesktopSettingsStore({ userDataPath });
+
+    const migrated = await store.get();
+    const chosen = await store.patch({ releaseChannel: "beta" });
+    const reloaded = await createDesktopSettingsStore({ userDataPath }).get();
+
+    expect(migrated.releaseChannel).toBe("stable");
+    expect(migrated.updates.mode).toBe("notify");
+    expect(chosen.releaseChannel).toBe("beta");
+    expect(chosen.updates.mode).toBe("notify");
+    expect(reloaded.releaseChannel).toBe("beta");
+    expect(reloaded.updates.mode).toBe("notify");
   });
 
   it("patches nested settings and leaves no temp files behind", async () => {

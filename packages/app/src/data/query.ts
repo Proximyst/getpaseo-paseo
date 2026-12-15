@@ -64,8 +64,10 @@ export function useFetchQuery<
   return useQuery(fetchQueryOptions(input), queryClient);
 }
 
+export type FetchQueriesInput<TData> = FetchQueryInput<TData, Error, TData, QueryKey>;
+
 export function useFetchQueries<TData>(
-  inputs: FetchQueryInput<TData, Error, TData, QueryKey>[],
+  inputs: FetchQueriesInput<TData>[],
 ): UseQueryResult<TData, Error>[] {
   return useQueries({ queries: inputs.map((input) => fetchQueryOptions(input)) });
 }
@@ -135,7 +137,12 @@ type FetchInfiniteQueryInput<TPage, TQueryKey extends QueryKey, TPageParam> = Om
   "initialData" | "placeholderData" | "staleTime"
 > & {
   staleTimeMs: number;
-  keepPreviousPages?: boolean;
+  /**
+   * Whether the previous key's pages may stand in for this key's while they load. Defaults to
+   * always; a list whose key also names what it lists (a workspace, a version) lets only another
+   * search of the same list stand in.
+   */
+  keepPreviousWhen?: (previousKey: TQueryKey) => boolean;
 };
 
 /** Cursor chains stay scoped to their query key. Callers may opt into displaying prior pages. */
@@ -145,10 +152,13 @@ export function useFetchInfiniteQuery<TPage, TQueryKey extends QueryKey, TPagePa
   if (!Number.isFinite(input.staleTimeMs)) {
     throw new Error("Fetch queries must declare a finite staleTimeMs.");
   }
-  const { meta, staleTimeMs, keepPreviousPages, ...options } = input;
+  const { meta, staleTimeMs, keepPreviousWhen, ...options } = input;
   return useInfiniteQuery({
     ...options,
-    placeholderData: keepPreviousPages ? keepPreviousData : undefined,
+    placeholderData: keepPreviousWhen
+      ? (previous, previousQuery) =>
+          previousQuery && keepPreviousWhen(previousQuery.queryKey) ? previous : undefined
+      : keepPreviousData,
     meta: {
       ...meta,
       serverDataPolicy: { class: "fetch", dataShape: "list" },

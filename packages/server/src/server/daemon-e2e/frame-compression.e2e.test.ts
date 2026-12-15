@@ -174,7 +174,7 @@ describe("FrameTransport deflate-raw E2E", () => {
         });
         clients.push(setup);
         await setup.connect();
-        return setup.createAgent({ provider: "claude", cwd: daemon.staticDir });
+        return setup.createAgent({ provider: "claude", cwd: daemon.workDir });
       })();
 
       const slice = sourceFixture(60_000);
@@ -302,7 +302,7 @@ describe("FrameTransport deflate-raw E2E", () => {
         reconnect: { enabled: false },
       });
       await setup.connect();
-      const agent = await setup.createAgent({ provider: "claude", cwd: daemon.staticDir });
+      const agent = await setup.createAgent({ provider: "claude", cwd: daemon.workDir });
       await setup.close();
 
       const attempts = 20;
@@ -327,11 +327,17 @@ describe("FrameTransport deflate-raw E2E", () => {
               (send as (...args: unknown[]) => void)(data, ...rest);
               if (!connected) return;
               // Process exit, app kill, or a dropped TCP connection right after the write.
+              const raw = (socket as unknown as { _socket: Socket })._socket;
               if (dropWithError) {
-                const raw = (socket as unknown as { _socket: Socket })._socket;
                 raw.write(Buffer.from([0xf1, 0x80, 0, 0, 0, 0]));
-              } else socket.terminate();
-              requestWritten();
+                requestWritten();
+                return;
+              }
+              // End with a FIN and no close frame, then wait for the daemon's FIN. A reset
+              // (terminate() with unread incoming data) makes Windows discard bytes the daemon
+              // has not read yet, so the request would never reach it.
+              raw.once("close", requestWritten);
+              raw.end();
             }) as WebSocket["send"];
             return socket;
           },
@@ -502,14 +508,14 @@ describe("FrameTransport deflate-raw E2E", () => {
       await seedTarget.connect();
       const targetAgent = await seedTarget.createAgent({
         provider: "claude",
-        cwd: targetDaemon.staticDir,
+        cwd: targetDaemon.workDir,
       });
       const largeText = sourceFixture(48_000);
       await targetDaemon.daemon.agentManager.appendTimelineItem(targetAgent.id, {
         type: "assistant_message",
         text: largeText,
       });
-      await writeFile(path.join(targetDaemon.staticDir, "routed-sample.ts"), largeText, "utf8");
+      await writeFile(path.join(targetDaemon.workDir, "routed-sample.ts"), largeText, "utf8");
 
       // Register target daemon on origin daemon and wait for the host link to come online.
       // The origin session is loopback, so it carries routed frames without compressing them.
@@ -581,7 +587,7 @@ describe("FrameTransport deflate-raw E2E", () => {
         ),
       ).toBe(true);
 
-      const file = await routedClient.readFile(targetDaemon.staticDir, "routed-sample.ts");
+      const file = await routedClient.readFile(targetDaemon.workDir, "routed-sample.ts");
       expect(new TextDecoder().decode(file.bytes)).toBe(largeText);
 
       // Confirm real inner 0x31 ENCODED frames traversed the routed host channel and saved > 65%

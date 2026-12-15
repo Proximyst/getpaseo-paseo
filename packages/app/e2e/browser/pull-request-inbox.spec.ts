@@ -225,8 +225,14 @@ async function installInboxFixture(
 test("keeps separate inbox tabs and supports GitHub query syntax", async ({ page }) => {
   const { requests } = await installInboxFixture(page, true);
   await gotoAppShell(page);
-  await page.locator('[data-testid="sidebar-pull-requests"]:visible').first().click();
+  const inboxButton = page
+    .locator('[data-testid="sidebar-top-actions"]:visible')
+    .first()
+    .getByRole("button", { name: "GitHub PRs", exact: true });
+  await expect(inboxButton).toHaveAttribute("aria-selected", "false");
+  await inboxButton.click();
   await expect(page).toHaveURL(`/h/${encodeURIComponent(getServerId())}/pull-requests`);
+  await expect(inboxButton).toHaveAttribute("aria-selected", "true");
   const inbox = page.getByTestId("pr-inbox-screen");
   const mineResults = inbox.getByTestId("pr-inbox-mine-results");
   const firstRow = mineResults.getByTestId("pr-inbox-result").filter({ hasText: FIRST.title });
@@ -517,10 +523,21 @@ test("a pending checkout does not pull the user away from Schedules", async ({ p
   }
 });
 
-test("keeps the inbox accessible on an older daemon without sending a search", async ({ page }) => {
+test("the compact sidebar opens the inbox on an older daemon without sending a search", async ({
+  page,
+}) => {
   const { requests } = await installInboxFixture(page, false);
+  await page.setViewportSize({ width: 390, height: 844 });
   await gotoAppShell(page);
-  await page.locator('[data-testid="sidebar-pull-requests"]:visible').first().click();
+  const openMenu = page.getByRole("button", { name: "Open menu", exact: true }).first();
+  await openMenu.click();
+  const inboxButton = page
+    .locator('[data-testid="sidebar-floating-capsule"]:visible')
+    .getByRole("button", { name: "GitHub PRs", exact: true });
+  await inboxButton.click();
+  await expect(page).toHaveURL(`/h/${encodeURIComponent(getServerId())}/pull-requests`);
   await expect(page.getByTestId("pr-inbox-update-required")).toBeVisible();
+  await openMenu.click();
+  await expect(inboxButton).toHaveAttribute("aria-selected", "true");
   expect(requests).toEqual([]);
 });

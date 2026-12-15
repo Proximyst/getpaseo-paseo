@@ -408,14 +408,6 @@ export function buildHostRootRoute(serverId: string) {
   return `/h/${encodeSegment(normalized)}` as const;
 }
 
-export function buildHostOpenProjectRoute(serverId: string) {
-  const base = buildHostRootRoute(serverId);
-  if (base === "/") {
-    return "/" as const;
-  }
-  return `${base}/open-project` as const;
-}
-
 export function buildHostPullRequestsRoute(serverId: string) {
   const base = buildHostRootRoute(serverId);
   if (base === "/") {
@@ -428,16 +420,14 @@ export function buildSchedulesRoute() {
   return "/schedules" as const;
 }
 
-export function buildOpenProjectRoute() {
-  return "/open-project" as const;
-}
-
 interface NewWorkspaceRouteOptions {
   serverId?: string;
   sourceDirectory?: string;
   displayName?: string;
   projectId?: string;
   draftId?: string;
+  /** Starts the workspace with no project. */
+  noProject?: boolean;
 }
 
 function buildNewWorkspaceSearch(options: NewWorkspaceRouteOptions): string {
@@ -458,6 +448,9 @@ function buildNewWorkspaceSearch(options: NewWorkspaceRouteOptions): string {
   if (options.draftId) {
     params.set("draftId", options.draftId);
   }
+  if (options.noProject) {
+    params.set("noProject", "1");
+  }
   return params.toString();
 }
 
@@ -471,7 +464,7 @@ export function buildNewWorkspaceRoute(options: NewWorkspaceRouteOptions = {}) {
 
 export type KnownHostRouteResolution =
   | { kind: "render" }
-  | { kind: "redirect"; href: ReturnType<typeof buildOpenProjectRoute> | "/welcome" };
+  | { kind: "redirect"; href: ReturnType<typeof buildNewWorkspaceRoute> | "/welcome" };
 
 export function resolveKnownHostRoute(input: {
   routeServerId: string | null | undefined;
@@ -482,8 +475,9 @@ export function resolveKnownHostRoute(input: {
     return { kind: "render" };
   }
 
-  if (input.hosts.length > 0) {
-    return { kind: "redirect", href: buildOpenProjectRoute() };
+  const fallbackServerId = input.hosts[0]?.serverId;
+  if (fallbackServerId) {
+    return { kind: "redirect", href: buildNewWorkspaceRoute({ serverId: fallbackServerId }) };
   }
 
   return { kind: "redirect", href: "/welcome" };
@@ -525,6 +519,7 @@ export const HOST_SECTION_SLUGS = [
   "terminals",
   "plugins",
   "devices",
+  "mcp-server",
   "daemon",
 ] as const;
 

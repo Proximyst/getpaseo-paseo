@@ -21,6 +21,7 @@ const gatedCiJobs = new Map([
   ["server-tests-ubuntu", { name: "server-tests (ubuntu-latest)", contracts: ["server", "hub"] }],
   ["desktop-tests-ubuntu", { name: "desktop-tests (ubuntu-latest)", contract: "desktop" }],
   ["app-tests", { name: "app-tests", contract: "app" }],
+  ["web-bundle", { name: "web-bundle", contract: "browser" }],
   ["playwright-1", { name: "playwright (shard 1/8)", contract: "browser" }],
   ["playwright-2", { name: "playwright (shard 2/8)", contract: "browser" }],
   ["playwright-3", { name: "playwright (shard 3/8)", contract: "browser" }],
@@ -204,6 +205,8 @@ test("focused contracts stay inside existing required checks", () => {
   assert.match(server, /npm run test --workspace=@getpaseo\/server/);
   assert.ok(!jobs.has("hub-cli-contract"));
 
+  assert.match(desktop, /PASEO_WEB_PLATFORM=electron npm run build:web:export/);
+  assert.match(desktop, /E2E_WEB_DIST_DIR: packages\/app\/dist/);
   assert.match(desktop, /test:e2e:renderer/);
   assert.match(desktop, /test:e2e:browser-tabs/);
   assert.match(desktop, /npm run test --workspace=@getpaseo\/desktop/);
@@ -424,11 +427,21 @@ test("website tests run in their own website-gated job without blocking typechec
   assert.match(website, /name: website-playwright-results/);
 });
 
-test("eight Playwright shards share two-worker coverage", () => {
+test("eight Playwright shards share three-worker coverage", () => {
   const source = readFileSync(ciWorkflowPath, "utf8");
   const jobs = jobBlocks(source);
+  const webBundle = jobs.get("web-bundle")?.join("\n") ?? "";
+  assert.match(webBundle, /^    needs: changes$/m);
+  assert.match(webBundle, /cd packages\/app && PASEO_WEB_PROFILING=1 npm run build:web:export/);
+  assert.match(webBundle, /name: e2e-build-outputs/);
   for (let shard = 1; shard <= 8; shard++) {
     const job = jobs.get(`playwright-${shard}`).join("\n");
+    assert.match(job, /^    needs: \[changes, web-bundle\]$/m);
+    assert.doesNotMatch(
+      job,
+      /needs\.web-bundle\.result == 'success'/,
+      "required Playwright checks must fail rather than skip when web-bundle fails",
+    );
     assert.match(job, new RegExp(`PLAYWRIGHT_SHARD: "${shard}/8"`));
     assert.match(job, new RegExp(`PLAYWRIGHT_ARTIFACT: "${shard}"`));
     assert.match(
@@ -437,7 +450,9 @@ test("eight Playwright shards share two-worker coverage", () => {
     );
   }
   const shared = jobs.get("playwright-1").join("\n");
-  assert.match(shared, /E2E_WORKERS: "2"/);
+  assert.match(shared, /if: \$\{\{ needs\.web-bundle\.result != 'success' \}\}/);
+  assert.match(shared, /E2E_WORKERS: "3"/);
+  assert.match(shared, /E2E_WEB_DIST_DIR: packages\/app\/dist/);
   const weights = /PWTEST_SHARD_WEIGHTS: "([\d:]+)"/.exec(shared)[1].split(":").map(Number);
   assert.equal(weights.length, 8);
   assert.ok(weights.every((weight) => weight > 0));
@@ -576,7 +591,7 @@ test("workflows use only Linux runners and exclude unsupported deployment target
   for (const path of filesUnder(".github/workflows", (candidate) => /\.ya?ml$/.test(candidate))) {
     assert.doesNotMatch(
       path,
-      /\/(?:docker|nix(?:-update-hash)?|deploy-relay|android-apk-release|gpui-nightly|npm-release)\.ya?ml$/,
+      /\/(?:docker|nix(?:-update-hash)?|deploy-relay|android-apk-release|.*fdroid.*|nightly(?:-ios)?|gpui-nightly|release-ios-beta|npm-release)\.ya?ml$/,
     );
     const lines = readFileSync(new URL(path, repoRoot), "utf8").match(/^\s+runs-on:.*$/gm) ?? [];
     for (const line of lines) {

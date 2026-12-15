@@ -22,6 +22,8 @@ nav: MCP 参考
 
 根据 Provider 的不同，Paseo 通过其原生工具接口或 MCP 提供工具，能力是相同的。修改工具设置后，请启动新的 Agent 或重新加载已有的 Agent。
 
+对于 Claude，Paseo 通过 Claude Agent SDK 在进程内提供内置工具，因此旧版 Claude Code 无需额外配置即可使用。由 Paseo 注入的外部 HTTP 或 stdio MCP 服务器（例如自定义或插件 MCP 服务器）要求 Claude Code `2.1.326` 或更高版本；在旧版二进制文件上，Paseo 会在会话中发出警告并跳过这些外部服务器，同时继续保留 Paseo 内置工具以及 Claude Code 自身的 `.mcp.json`。
+
 如果没有 `daemon.tools`，Paseo 会读取旧的 `daemon.mcp.injectIntoAgents` 和 `daemon.browserTools.enabled` 设置。
 
 ## 按 Provider 限制 Paseo 工具 {#limit-paseo-tools-by-provider}
@@ -70,6 +72,62 @@ nav: MCP 参考
 
 这项设置限制的是呈现给 Agent 的工具目录。对于可以通过 shell 访问主机的 Agent，它不是安全边界。
 
+## 连接其他 MCP 客户端 {#connect-other-mcp-clients}
+
+MCP 服务器通过 HTTP 向 Paseo 之外的客户端（如 Claude Code、Codex、Cursor 或脚本）提供下列工具中的一部分。它默认关闭。
+
+1. 在应用中打开 **设置 → 主机 → MCP 服务器**，开启 **启用 MCP 服务器**。
+2. 选择 **连接应用**，然后选择客户端。设置指南会显示 MCP URL 以及命令或配置项。开启 **要求令牌** 时，它会创建令牌并自动填入。
+
+请连接 daemon 的 [HTTP 监听地址](/docs/configuration#listen-addresses)上的 `/mcp`（默认为 `http://127.0.0.1:6767/mcp`）。在 daemon 端口上，`/mcp/agents` 是兼容别名，认证与工具均相同。仅通过 SSH 或本地 Unix 套接字连接 daemon，不会为外部应用提供 MCP URL。
+
+对于远程客户端，请使用 HTTPS 反向代理，把 **公共 URL** 设置为代理的基础地址（不含 `/mcp`）。如果代理转发自己的 `Host` 请求头，请把该主机名加入 `daemon.hostnames`。使用应用登录时，除了 `/mcp`，还要转发 `/.well-known/oauth-*` 和 `/oauth/*` 路径。如果装有隧道 Provider 插件，也可以用 **隧道** 仅通过 HTTPS 暴露 MCP 服务，但必须开启 **要求令牌** 或 **允许应用登录**。该隧道与本 fork 不支持的 Paseo 中继无关。
+
+客户端只能看到其访问权限允许的工具：
+
+| 访问权限 | 新增                                 |
+| -------- | ------------------------------------ |
+| 只读     | 主机、工作区和 Agent。               |
+| 编排     | 启动 Agent 并向其发送提示词。        |
+| 完全     | 创建和归档工作区，以及管理定时任务。 |
+
+工具与提示词中的 **启用工具** 不会改变此列表。只供 Paseo 自身 Agent 使用的工具，例如 heartbeat、语音和浏览器工具，永远不会出现。
+
+### 令牌 {#tokens}
+
+**要求令牌** 默认开启。每个客户端发送在 Paseo 中创建的令牌 `Authorization: Bearer <token>`，并获得该令牌的访问权限。Paseo 只显示一次令牌，并只保存其哈希。**撤销** 会在下一次请求时终止该令牌的访问。
+
+Claude Code：
+
+```bash
+claude mcp add --transport http paseo http://127.0.0.1:6767/mcp --header 'Authorization: Bearer <token>'
+```
+
+Codex 从环境变量读取令牌，因此令牌不会写入 `config.toml`：
+
+```bash
+export PASEO_MCP_TOKEN='<token>'
+codex mcp add paseo --url http://127.0.0.1:6767/mcp --bearer-token-env-var PASEO_MCP_TOKEN
+```
+
+请确保启动 Codex 的环境中有 `PASEO_MCP_TOKEN`。
+
+### 登录 {#sign-in}
+
+对于无法发送你粘贴的令牌的应用，例如 Claude、ChatGPT、Poke 和 Grok，请开启 **允许应用登录**。它可以与 **要求令牌** 同时开启，也可以单独开启。
+
+1. 在应用中添加 MCP URL。应用会在浏览器中打开 Paseo 登录页面，页面上显示一个代码。
+2. Paseo 会在连接到该主机的每台设备上请你批准这次登录。确认显示的代码相同，选择访问权限，然后选择 **批准**。
+3. 浏览器返回应用，应用即可使用 Paseo 工具。
+
+设置会列出每个已登录的应用，标记为 **已登录**，并显示其浏览器返回的地址。**撤销** 会终止它的访问。如果你关闭了提示，这次登录会在 **等待批准** 下保留 3 分钟，选择 **查看** 可以再次打开。
+
+身边没有 Paseo 应用？在设置中选择 **创建批准码**。在登录页面上选择 **Enter an approval code** 并输入该代码。一个批准码只能批准一次登录，10 分钟后过期。
+
+在云端运行的客户端需要公网可达的 HTTPS 地址。设置指南使用 **公共 URL**；未设置时使用隧道 URL。如果隧道地址变了，请用新地址重新连接仍使用旧地址的客户端。
+
+**要求令牌** 和 **允许应用登录** 都关闭时，任何能访问 MCP URL 的客户端，无论是否带令牌，都获得 **默认访问权限**。令牌既不会扩大也不会缩小该权限。**默认访问权限** 初始为无，不暴露任何工具。两者都关闭时无法使用隧道。
+
 ## 心智模型 {#mental-model}
 
 工作区决定工作在哪里进行；Agent 的父子关系决定工作归谁所有。
@@ -85,20 +143,23 @@ MCP 不提供解除 Agent 父子关系的工具。解除关系是用户在应用
 
 ### Agent {#agents}
 
-| 工具                 | 功能                                                                                                                                                                                                                                                                        |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_agent`       | 创建 Agent，可用 `workspaceId` 把它放到已有的工作区。用 `initialPrompt` 开始工作；不等待完成就返回。`background: true` 会把它从标签页、默认列表、你的子 Agent 列表和通知中隐藏；你仍会收到它的完成通知。省略时继承你自己的设置。                                            |
-| `send_agent_prompt`  | 用 `agentId` 和 `prompt` 发送提示词；不等待完成就返回。由 Agent 发送时，除非 `activeTurnBehavior` 是 `steer` 或 `interrupt`，提示词会等到正在进行的轮次结束。                                                                                                               |
-| `get_agent_status`   | 返回 Agent 的最新快照。                                                                                                                                                                                                                                                     |
-| `list_agents`        | 以紧凑行形式跨主机列出 Agent（受 `limit` 限制，默认 `20`，最大 `100`，返回 `totalCount` 和 `hasMore`）。支持按 `query`、`workspaceId`、`cwd`、`statuses`、`labels`、`includeArchived` 或 `includeBackground: true` 过滤。省略 `cwd` 时搜索整台主机，且已移除 `sinceHours`。 |
-| `cancel_agent`       | 中止 Agent 当前的运行，但保留该 Agent。                                                                                                                                                                                                                                     |
-| `archive_agent`      | 软删除 Agent，并把它从活动列表中移除。                                                                                                                                                                                                                                      |
-| `kill_agent`         | 永久终止 Agent 会话。                                                                                                                                                                                                                                                       |
-| `update_agent`       | 更新 Agent 的名称、标签或运行时设置，例如模式、模型、思考选项和功能。                                                                                                                                                                                                       |
-| `get_agent_activity` | 以整理后的摘要返回 Agent 最近的时间线条目。                                                                                                                                                                                                                                 |
-| `set_agent_mode`     | 切换 Agent 的会话模式。                                                                                                                                                                                                                                                     |
+| 工具                       | 功能                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_agent`             | 创建 Agent，可用 `workspaceId` 把它放到已有的工作区。用 `initialPrompt` 开始工作；不等待完成就返回。传入 `detached: true` 可创建无父子关系的独立 Agent；`subscribe` 控制持久生命周期订阅（附属子 Agent 默认 `true`，独立 Agent 默认 `false`）。`background: true` 会把它从标签页、默认列表、你的子 Agent 列表和通知中隐藏；省略时继承你自己的设置。 |
+| `send_agent_prompt`        | 用 `agentId` 和 `prompt` 发送提示词；不等待完成就返回，且不改变现有订阅（返回 `subscribed: true \| false`）。由 Agent 发送时，除非 `activeTurnBehavior` 是 `steer` 或 `interrupt`，提示词会等到正在进行的轮次结束。                                                                                                                                 |
+| `subscribe_agent`          | 创建对另一个 Agent 的持久订阅，在其完全空闲（无后台任务或 PR 监听）、出错、需要输入或在活跃状态下关闭时接收通知。                                                                                                                                                                                                                                   |
+| `unsubscribe_agent`        | 取消对另一个 Agent 的持久订阅（幂等）。                                                                                                                                                                                                                                                                                                             |
+| `list_agent_subscriptions` | 列出当前 Agent 活跃的持久订阅。                                                                                                                                                                                                                                                                                                                     |
+| `get_agent_status`         | 返回 Agent 的最新快照。                                                                                                                                                                                                                                                                                                                             |
+| `list_agents`              | 以紧凑行形式跨主机列出 Agent（受 `limit` 限制，默认 `20`，最大 `100`，返回 `totalCount` 和 `hasMore`）。支持按 `query`、`workspaceId`、`cwd`、`statuses`、`labels`、`includeArchived` 或 `includeBackground: true` 过滤。省略 `cwd` 时搜索整台主机，且已移除 `sinceHours`。                                                                         |
+| `cancel_agent`             | 中止 Agent 当前的运行，但保留该 Agent。                                                                                                                                                                                                                                                                                                             |
+| `archive_agent`            | 软删除 Agent，并把它从活动列表中移除。                                                                                                                                                                                                                                                                                                              |
+| `kill_agent`               | 永久终止 Agent 会话。                                                                                                                                                                                                                                                                                                                               |
+| `update_agent`             | 更新 Agent 的名称、标签或运行时设置，例如模式、模型、思考选项和功能。                                                                                                                                                                                                                                                                               |
+| `get_agent_activity`       | 以整理后的摘要返回 Agent 最近的时间线条目。                                                                                                                                                                                                                                                                                                         |
+| `set_agent_mode`           | 切换 Agent 的会话模式。                                                                                                                                                                                                                                                                                                                             |
 
-Paseo Agent 默认会收到完成、错误和权限通知；设置 `notifyOnFinish: false` 可以关闭它们。外部 MCP 客户端使用 `get_agent_status` 和 `get_agent_activity` 查看结果。
+由 Paseo Agent 创建的附属子 Agent 默认开启持久订阅（`subscribe: true`），会在其完全空闲、出错、需要权限或在活跃时关闭时发送通知；可传 `subscribe: false` 或调用 `unsubscribe_agent` 取消订阅，或调用 `subscribe_agent` 订阅其他 Agent。外部 MCP 客户端使用 `get_agent_status` 和 `get_agent_activity` 查看结果。
 
 ### 工作区 {#workspaces}
 
@@ -174,7 +235,8 @@ MCP heartbeat 是临时的：只能创建或删除。要修改一个 heartbeat�
 | `provider` 和可选的 `model` | `provider`，格式为 `provider/model`，使用保存的或发现的模型 ID |
 | `modeId`                    | `settings.modeId`                                              |
 | `thinkingOptionId`          | `settings.thinkingOptionId`                                    |
-| `featureValues`             | `settings.features`                                            |
+| `systemPrompt`              | `settings.systemPrompt`                                        |
+| `options`                   | `settings.features`                                            |
 | `notes`                     | 供编排者选择时参考；任务放在 `initialPrompt` 中                |
 
 省略不存在的可选设置。如果没有合适的配置，请用 Provider 发现来选择可用的设置。

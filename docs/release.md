@@ -269,7 +269,7 @@ different commit locally or on `fork`. It pushes only the tag, so no second bran
 order: highlight, relay, protocol, client, plugin, server, and CLI.
 
 The publisher skips package versions already visible on npm, retries transient registry errors,
-and polls the direct version endpoints in parallel after publication, for up to 10 minutes.
+and polls the direct version endpoints in parallel after publication, for up to 20 minutes.
 On stable releases, it checks `npm view @getpaseo/cli dist-tags` and moves `beta` across all
 seven packages when the stable version is newer (leaving an active newer beta in place).
 
@@ -533,7 +533,7 @@ The GitHub Release body is populated automatically by the `Release Notes Sync` w
 
 ## Website behavior
 
-- The website download page currently reads upstream's GitHub release feed. For this fork's Linux desktop builds, use [the fork's GitHub Releases](https://github.com/Proximyst/getpaseo-paseo/releases).
+- The website download page reads [the fork's GitHub Releases](https://github.com/Proximyst/getpaseo-paseo/releases) for Linux desktop builds.
 - A published beta prerelease is offered behind the Stable/Beta switch on `/download` (`?channel=beta`), never as the default. The switch only appears while the newest prerelease leads stable on its core version, so promoting `X.Y.Z-beta.N` to `X.Y.Z` retires the beta channel from the page until the next beta line opens.
 - The download page offers Linux desktop and npm installation. The browser UI is served by the daemon or built from the supported web target; it is not a separate native release.
 - The public `/changelog` page renders `CHANGELOG.md` as-is, so the in-flight `-beta.N` entry shows there once it lands on `main`. Download links come from the release feed, not the changelog; a `-beta.N` heading never affects the stable download target.

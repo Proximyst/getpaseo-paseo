@@ -1592,7 +1592,7 @@ describe("automatic check interval", () => {
     expect(app.runtime.checkCount).toBe(1);
   });
 
-  it("does not space out checks on the beta channel", async () => {
+  it("does not space out checks on the Beta channel", async () => {
     const install = await createInstall();
     const app = await install.launch("1.3.0-beta.1");
     app.publish(pacedRelease("1.3.0-beta.1"));
@@ -1685,6 +1685,29 @@ describe("automatic check interval", () => {
     expect(await app.check()).toMatchObject({ hasUpdate: true, downloading: true });
     expect(app.runtime.checkCount).toBe(2);
   });
+
+  it("applies the update mode on Beta", async () => {
+    let mode: DesktopUpdateMode = "off";
+    const install = await createInstall();
+    const app = await install.launch("1.3.0-beta.1", { updateMode: () => mode });
+    const beta = { releaseChannel: "beta" } as const;
+    const release = pacedRelease("1.3.0-beta.2");
+    app.publish(release);
+
+    expect(await app.check(beta)).toMatchObject(noUpdate);
+    expect(app.runtime.checkCount).toBe(0);
+
+    mode = "notify";
+    expect(await app.check(beta)).toMatchObject({
+      hasUpdate: true,
+      downloading: false,
+      latestVersion: "1.3.0-beta.2",
+    });
+
+    mode = "automatic";
+    app.publish(release);
+    expect(await app.check(beta)).toMatchObject({ hasUpdate: true, downloading: true });
+  });
 });
 
 describe("update cooldown", () => {
@@ -1750,16 +1773,6 @@ describe("update cooldown", () => {
 
     app.publish({ version: "1.2.5" });
     expect(await app.check()).toMatchObject({ hasUpdate: true, latestVersion: "1.2.5" });
-  });
-
-  it("does not defer the beta channel", async () => {
-    const { app } = await launchRightAfterUpdating();
-
-    app.publish(pacedRelease("1.3.0-beta.1"));
-    expect(await app.check({ releaseChannel: "beta" })).toMatchObject({
-      hasUpdate: true,
-      latestVersion: "1.3.0-beta.1",
-    });
   });
 
   it("defers the notify-mode prompt the same way", async () => {

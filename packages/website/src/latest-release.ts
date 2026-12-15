@@ -17,32 +17,21 @@ export interface ReleaseInfo {
 }
 
 export interface ReleaseChannels {
-  stable: ReleaseInfo;
-  /** The newest prerelease, or null when stable has caught up with it. */
+  stable: ReleaseInfo | null;
   beta: ReleaseInfo | null;
 }
 
-const LINUX_APPIMAGE_ASSET_PATTERN =
-  /^Paseo-(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)-)?x86_64\.AppImage$/;
+export const DESKTOP_RELEASE_REPOSITORY = "Proximyst/getpaseo-paseo";
+export const DESKTOP_RELEASES_URL = `https://github.com/${DESKTOP_RELEASE_REPOSITORY}/releases`;
 
-const REQUIRED_ASSET_PATTERNS = [LINUX_APPIMAGE_ASSET_PATTERN];
+const GITHUB_RELEASES_URL = `https://api.github.com/repos/${DESKTOP_RELEASE_REPOSITORY}/releases?per_page=10`;
+const RELEASE_CACHE_KEY = "github-fork-linux-release:v1";
+const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
+const BETA_VERSION = /^\d+\.\d+\.\d+-beta\.\d+$/;
+const APPIMAGE_ASSET = "Paseo-x86_64.AppImage";
 
-const GITHUB_RELEASES_URL = "https://api.github.com/repos/getpaseo/paseo/releases?per_page=10";
-const RELEASE_CACHE_KEY = "github-release:v3";
-const ANDROID_RELEASE_CACHE_KEY = "github-android-release:v1";
-
-function hasRequiredAssets(release: GitHubRelease): boolean {
-  return REQUIRED_ASSET_PATTERNS.every((pattern) =>
-    release.assets.some((asset) => pattern.test(asset.name)),
-  );
-}
-
-function pickLinuxAppImageAsset(assets: GitHubAsset[]) {
-  return assets.find((asset) => LINUX_APPIMAGE_ASSET_PATTERN.test(asset.name))?.name ?? null;
-}
-
-function versionFromTag(tag: string): string {
-  return tag.replace(/^v/, "");
+function isAppImageAsset(name: string, version: string): boolean {
+  return name === APPIMAGE_ASSET || name === `Paseo-${version}-x86_64.AppImage`;
 }
 
 async function fetchGitHubReleases(): Promise<GitHubRelease[]> {
@@ -54,7 +43,7 @@ async function fetchGitHubReleases(): Promise<GitHubRelease[]> {
     cf: {
       cacheEverything: true,
       cacheTtl: 60,
-      cacheKey: "github-releases-latest",
+      cacheKey: RELEASE_CACHE_KEY,
     },
   } as RequestInit);
   if (!response.ok) throw new Error(`github releases ${response.status}`);
@@ -62,96 +51,57 @@ async function fetchGitHubReleases(): Promise<GitHubRelease[]> {
   return (await response.json()) as GitHubRelease[];
 }
 
-function toReleaseInfo(release: GitHubRelease): ReleaseInfo | null {
-  if (release.draft || !hasRequiredAssets(release)) return null;
-
-  const linuxAppImageAsset = pickLinuxAppImageAsset(release.assets);
-  if (!linuxAppImageAsset) return null;
-
-  return {
-    version: versionFromTag(release.tag_name),
-    linuxAppImageAsset,
-  };
-}
-
-function coreVersion(version: string): number[] {
-  return version.split("-")[0].split(".").map(Number);
-}
-
-/**
- * A beta is only worth offering while its core version is ahead of stable.
- * Promotion ships the same core as a stable release, which retires the beta
- * channel until the next beta line opens.
- */
-function leadsStable(betaVersion: string, stableVersion: string): boolean {
-  const beta = coreVersion(betaVersion);
-  const stable = coreVersion(stableVersion);
-  for (let index = 0; index < Math.max(beta.length, stable.length); index++) {
-    const betaPart = beta[index] ?? 0;
-    const stablePart = stable[index] ?? 0;
-    if (betaPart !== stablePart) return betaPart > stablePart;
-  }
-  return false;
-}
-
 export function selectReleaseChannels(releases: GitHubRelease[]): ReleaseChannels {
-  const stable = releases
-    .filter((release) => !release.prerelease)
-    .map(toReleaseInfo)
-    .find((release) => release !== null);
-  if (!stable) throw new Error("no ready GitHub release found");
+  let stable: ReleaseInfo | null = null;
+  let beta: ReleaseInfo | null = null;
 
-  const beta = releases
-    .filter((release) => release.prerelease)
-    .map(toReleaseInfo)
-    .find((release) => release !== null);
+  // GitHub returns the newest published releases first.
+  for (const release of releases) {
+    if (release.draft || (release.prerelease ? beta : stable)) continue;
+    const version = release.tag_name.replace(/^v/, "");
+    const versionPattern = release.prerelease ? BETA_VERSION : STABLE_VERSION;
+    if (!versionPattern.test(version)) continue;
+    const appImage = release.assets.find((asset) => isAppImageAsset(asset.name, version));
+    if (!appImage) continue;
 
-  return { stable, beta: beta && leadsStable(beta.version, stable.version) ? beta : null };
+    const info = { version, linuxAppImageAsset: appImage.name };
+    if (release.prerelease) beta = info;
+    else stable = info;
+    if (stable && beta) break;
+  }
+
+  if (stable && beta) {
+    // Promotion retires the beta line with the same core version.
+    const stableParts = stable.version.split(".").map(Number);
+    const betaParts = beta.version.split("-", 1)[0].split(".").map(Number);
+    const difference =
+      betaParts[0] - stableParts[0] ||
+      betaParts[1] - stableParts[1] ||
+      betaParts[2] - stableParts[2];
+    if (difference <= 0) beta = null;
+  }
+
+  return { stable, beta };
 }
 
-async function fetchReleaseChannels(): Promise<ReleaseChannels> {
-  return selectReleaseChannels(await fetchGitHubReleases());
-}
-
-export function getLatestAndroidVersionFromReleases(releases: GitHubRelease[]): string {
-  const release = releases.find((candidate) => {
-    if (candidate.prerelease || candidate.draft) return false;
-    const version = versionFromTag(candidate.tag_name);
-    if (!/^\d+\.\d+\.\d+$/.test(version)) return false;
-    return candidate.assets.some(
-      (asset) => asset.name === `paseo-${candidate.tag_name}-android.apk`,
-    );
-  });
-  if (!release) throw new Error("no stable GitHub release with an Android APK found");
-  return versionFromTag(release.tag_name);
-}
-
-async function fetchLatestAndroidVersion(): Promise<string> {
-  return getLatestAndroidVersionFromReleases(await fetchGitHubReleases());
-}
-
-function isAndroidVersion(value: unknown): value is string {
-  return typeof value === "string" && /^\d+\.\d+\.\d+$/.test(value);
-}
-
-function isReleaseInfo(value: unknown): value is ReleaseInfo {
+function isReleaseInfo(value: unknown, versionPattern: RegExp): value is ReleaseInfo {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
   return (
     typeof record.version === "string" &&
-    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(record.version) &&
+    versionPattern.test(record.version) &&
     typeof record.linuxAppImageAsset === "string" &&
-    (record.linuxAppImageAsset === "Paseo-x86_64.AppImage" ||
-      new RegExp(`^Paseo-${record.version.replaceAll(".", "\\.")}-x86_64\\.AppImage$`).test(
-        record.linuxAppImageAsset,
-      ))
+    isAppImageAsset(record.linuxAppImageAsset, record.version)
   );
 }
 
 function isReleaseChannels(value: unknown): value is ReleaseChannels {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
-  return isReleaseInfo(record.stable) && (record.beta === null || isReleaseInfo(record.beta));
+  return (
+    (record.stable === null || isReleaseInfo(record.stable, STABLE_VERSION)) &&
+    (record.beta === null || isReleaseInfo(record.beta, BETA_VERSION))
+  );
 }
 
 export async function getReleaseChannels(context: WebsiteCacheContext): Promise<ReleaseChannels> {
@@ -159,15 +109,6 @@ export async function getReleaseChannels(context: WebsiteCacheContext): Promise<
     context,
     key: RELEASE_CACHE_KEY,
     isValue: isReleaseChannels,
-    fetchFresh: fetchReleaseChannels,
-  });
-}
-
-export async function getLatestAndroidVersion(context: WebsiteCacheContext): Promise<string> {
-  return getBlockingColdCache({
-    context,
-    key: ANDROID_RELEASE_CACHE_KEY,
-    isValue: isAndroidVersion,
-    fetchFresh: fetchLatestAndroidVersion,
+    fetchFresh: async () => selectReleaseChannels(await fetchGitHubReleases()),
   });
 }

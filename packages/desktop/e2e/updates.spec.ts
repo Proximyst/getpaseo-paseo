@@ -111,7 +111,7 @@ test.describe("Desktop updates", () => {
 
     await clickCheckForUpdates(page);
     await expect(page.getByText(/Update available: v1\.2\.3/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Download v1.2.3" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Update to v1.2.3" })).toBeEnabled();
   });
 
   test("notify mode shows Download and live download progress", async ({ page }) => {
@@ -133,7 +133,7 @@ test.describe("Desktop updates", () => {
     await expect(callout.getByRole("progressbar")).toBeVisible();
   });
 
-  test("starting download in About updates the sidebar callout and disables its action", async ({
+  test("starting an update in About shows download progress in the sidebar callout", async ({
     page,
   }) => {
     await installDesktopRuntime(page, {
@@ -149,7 +149,7 @@ test.describe("Desktop updates", () => {
     await expect(page.getByTestId("update-callout")).toBeVisible({ timeout: 15_000 });
 
     await openDesktopAboutSettings(page);
-    await page.getByRole("button", { name: "Download v1.2.3" }).click();
+    await page.getByRole("button", { name: "Update to v1.2.3" }).click();
     await expect(
       page.getByTestId("settings-detail-scroll-body").getByText("Downloading v1.2.3... 55%"),
     ).toBeVisible();

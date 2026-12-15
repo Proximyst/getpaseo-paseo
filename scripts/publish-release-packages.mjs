@@ -21,7 +21,8 @@ export const PUBLISH_WORKSPACES = [
 
 const PUBLISH_ATTEMPTS = 4;
 const PUBLISH_BACKOFF_MS = 15_000;
-const VISIBILITY_ATTEMPTS = 121;
+const DIST_TAG_ATTEMPTS = 121;
+const VISIBILITY_TIMEOUT_MS = 20 * 60 * 1_000;
 const VISIBILITY_POLL_MS = 5_000;
 const VIEW_ATTEMPTS = 3;
 
@@ -168,9 +169,9 @@ async function waitForPackageVisibility(
     checkVersion,
     sleep,
     now = Date.now,
-    visibilityAttempts = VISIBILITY_ATTEMPTS,
     visibilityPollMs = VISIBILITY_POLL_MS,
-    visibilityTimeoutMs = 600_000,
+    visibilityTimeoutMs = VISIBILITY_TIMEOUT_MS,
+    visibilityAttempts = Math.floor(visibilityTimeoutMs / visibilityPollMs) + 1,
   },
 ) {
   const spec = `${pkg}@${version}`;
@@ -257,7 +258,7 @@ async function moveBetaDistTag(
     writeStderr,
     now = Date.now,
     distTagTimeoutMs = 600_000,
-    distTagAttempts = VISIBILITY_ATTEMPTS,
+    distTagAttempts = DIST_TAG_ATTEMPTS,
     distTagPollMs = VISIBILITY_POLL_MS,
   },
 ) {

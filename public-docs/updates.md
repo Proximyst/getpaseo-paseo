@@ -1,6 +1,6 @@
 ---
 title: Updates
-description: How Paseo releases work, the difference between stable and beta channels, and how to opt in to earlier updates.
+description: How Stable and Beta updates work for Paseo on Linux and how to switch channels.
 nav: Updates
 order: 5
 category: Getting started
@@ -8,61 +8,33 @@ category: Getting started
 
 # Updates
 
-This fork ships Linux desktop and npm updates through two channels: **Stable** and **Beta**. Native mobile apps, app stores, and other desktop operating systems are not release targets.
-
-Most releases go out on the stable channel. Betas are release candidates that let you test what's coming next before it rolls out to everyone.
+Linux desktop and the CLI have two release channels: **Stable** and **Beta**. Stable is the default and is recommended for everyday use. Betas are release candidates, published when a release needs testing.
 
 ## Version numbers
 
-Paseo follows [Semantic Versioning](https://semver.org) with prerelease tags.
-
-A stable release looks like this:
-
-```
-v0.1.90
-```
-
-A beta for the same release looks like this:
-
-```
-v0.1.90-beta.1
-```
-
-If a release needs more testing, we cut additional betas:
-
-```
-v0.1.92-beta.1
-v0.1.92-beta.2
-v0.1.92-beta.3
-```
-
-When the release is ready, the final stable tag is `v0.1.92` — not `v0.1.93`. The betas are checkpoints on the way to the same stable version.
+Paseo follows [Semantic Versioning](https://semver.org). For example, `v0.21.4-beta.1` and `v0.21.4-beta.2` are candidates for the same stable version, `v0.21.4`.
 
 ## Stable channel
 
-The stable channel is the default. Stable desktop releases roll out gradually over **18 hours**: a small group of installs gets the release first, then everyone else over the following hours. If something unexpected slips through, it doesn't hit everyone at once.
+Stable desktop updates roll out gradually over **18 hours**. After installing an update, the desktop app waits **24 hours** before taking another regular release. Urgent fixes skip the wait. To bypass both delays, use **Check** in **Settings → About**, then choose to update when a release is available. The app downloads it if needed and restarts to install it.
 
-After the desktop app updates, it waits **24 hours** before it takes the next regular release, so frequent releases don't mean frequent restarts. Urgent fixes skip the wait. Clicking **Check** in the app skips both the rollout and the wait and installs immediately.
-
-Stable releases are what most users should run.
+Use your package manager instead for desktop packages installed through it, such as the Arch Linux package.
 
 ## Beta channel
 
-The beta channel gets every prerelease as soon as it's published, with no rollout delay. When a beta is promoted to stable, beta users receive that stable update immediately too.
+Beta desktop updates skip the staged rollout and the 24-hour wait, including when a beta is promoted to stable. The desktop app's **Automatic updates** setting still applies.
 
-Betas are the best way to get fixes and features early. If you hit a bug, report it — beta feedback is what makes stable releases reliable.
+| Platform      | How to get betas                                                         |
+| ------------- | ------------------------------------------------------------------------ |
+| Linux desktop | Open **Settings → About** and select **Beta** under **Release channel**. |
+| CLI           | Run `npm install -g @getpaseo/cli@beta`.                                 |
 
-### How to join the beta channel
+### Going back to Stable
 
-| Platform      | How to get betas                                                                               |
-| ------------- | ---------------------------------------------------------------------------------------------- |
-| Linux desktop | Open **Settings → About** and select **Beta** under **Release channel**.                       |
-| CLI           | Run `npm install -g @getpaseo/cli@beta`. Plain `npm install -g @getpaseo/cli` stays on stable. |
+On desktop, select **Stable** under **Release channel**. The app won't downgrade, so the beta stays installed until a newer stable version is available. To switch immediately, install a stable package from the [fork's GitHub releases](https://github.com/Proximyst/getpaseo-paseo/releases).
 
-The desktop app checks for beta updates from the moment you select **Beta**.
+For the CLI, run `npm install -g @getpaseo/cli@latest` to install Stable even if it is older than your beta.
 
 ## What to do if something breaks
 
-Beta builds are expected to have rough edges. If a beta causes problems, you can switch back to the stable channel in **Settings → About → Release channel**. The next stable update will install normally.
-
-If you need a fix that hasn't shipped to stable yet, stay on beta and report the issue. Most problems found in beta are fixed before the stable release.
+Report problems with fork builds on the [fork's GitHub issue tracker](https://github.com/Proximyst/getpaseo-paseo/issues). Include the version shown in **Settings → About** or by `paseo --version`.

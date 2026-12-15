@@ -1,10 +1,10 @@
 # Paseo website
 
-The fork ships Linux desktop downloads only (AppImage, DEB, and RPM), alongside
-the browser client and npm CLI. Download availability requires a Linux AppImage
-in the release; macOS, Windows, and mobile assets are not required or advertised.
-Remote access uses direct connections or SSH, not the upstream relay.
-The retired `/android-version.txt` endpoint returns 404.
+The download page reads Linux desktop builds (AppImage, DEB, and RPM) from the
+[fork's GitHub releases](https://github.com/Proximyst/getpaseo-paseo/releases).
+It also links to the browser setup and documents the npm CLI. Remote access uses
+direct or SSH connections; the desktop app and CLI can also use a local Unix
+socket. The retired `/android-version.txt` endpoint returns 404.
 
 ## Plugin install counts
 

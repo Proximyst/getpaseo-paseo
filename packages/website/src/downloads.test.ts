@@ -4,19 +4,27 @@ import { downloadUrls, getDesktopDownload, parseReleaseAssetUrl } from "./downlo
 describe("parseReleaseAssetUrl", () => {
   it("accepts a Paseo release file", () => {
     const url =
-      "https://github.com/getpaseo/paseo/releases/download/v0.10.3/Paseo-0.10.3-arm64.dmg";
+      "https://github.com/Proximyst/getpaseo-paseo/releases/download/v0.10.3/Paseo-x86_64.AppImage";
     expect(parseReleaseAssetUrl(url)).toBe(url);
   });
 
   it("rejects a path that climbs into another repository's releases", () => {
     expect(
       parseReleaseAssetUrl(
-        "https://github.com/getpaseo/paseo/releases/download/v1/../../../../evil/repo/releases/download/v1/app.dmg",
+        "https://github.com/Proximyst/getpaseo-paseo/releases/download/v1/../../../../evil/repo/releases/download/v1/app.AppImage",
       ),
     ).toBeNull();
     expect(
       parseReleaseAssetUrl(
-        "https://github.com/getpaseo/paseo/releases/download/v1/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/app.dmg",
+        "https://github.com/Proximyst/getpaseo-paseo/releases/download/v1/%2e%2e/%2e%2e/%2e%2e/%2e%2e/evil/repo/app.AppImage",
+      ),
+    ).toBeNull();
+  });
+
+  it("does not accept upstream artifacts as fork downloads", () => {
+    expect(
+      parseReleaseAssetUrl(
+        "https://github.com/getpaseo/paseo/releases/download/v0.10.3/Paseo-x86_64.AppImage",
       ),
     ).toBeNull();
   });
@@ -24,11 +32,13 @@ describe("parseReleaseAssetUrl", () => {
   it("rejects other hosts and malformed values", () => {
     expect(
       parseReleaseAssetUrl(
-        "https://github.com.evil.test/getpaseo/paseo/releases/download/v1/a.dmg",
+        "https://github.com.evil.test/Proximyst/getpaseo-paseo/releases/download/v1/a.AppImage",
       ),
     ).toBeNull();
     expect(
-      parseReleaseAssetUrl("http://github.com/getpaseo/paseo/releases/download/v1/a.dmg"),
+      parseReleaseAssetUrl(
+        "http://github.com/Proximyst/getpaseo-paseo/releases/download/v1/a.AppImage",
+      ),
     ).toBeNull();
     expect(parseReleaseAssetUrl("not a url")).toBeNull();
     expect(parseReleaseAssetUrl(undefined)).toBeNull();
@@ -41,11 +51,11 @@ describe("Linux downloads", () => {
   it("offers the shipped Linux packages", () => {
     expect(downloadUrls(release)).toEqual({
       linuxAppImage:
-        "https://github.com/getpaseo/paseo/releases/download/v0.16.1/Paseo-x86_64.AppImage",
+        "https://github.com/Proximyst/getpaseo-paseo/releases/download/v0.16.1/Paseo-x86_64.AppImage",
       linuxDeb:
-        "https://github.com/getpaseo/paseo/releases/download/v0.16.1/Paseo-0.16.1-amd64.deb",
+        "https://github.com/Proximyst/getpaseo-paseo/releases/download/v0.16.1/Paseo-0.16.1-amd64.deb",
       linuxRpm:
-        "https://github.com/getpaseo/paseo/releases/download/v0.16.1/Paseo-0.16.1-x86_64.rpm",
+        "https://github.com/Proximyst/getpaseo-paseo/releases/download/v0.16.1/Paseo-0.16.1-x86_64.rpm",
     });
   });
 
@@ -55,5 +65,9 @@ describe("Linux downloads", () => {
     expect(download.label).toBe("Linux");
     expect(url.pathname).toBe("/zh-CN/download/thanks");
     expect(url.searchParams.get("file")).toBe(downloadUrls(release).linuxAppImage);
+  });
+
+  it("links to download options when no desktop package has been published", () => {
+    expect(getDesktopDownload(null, "zh-CN").href).toBe("/zh-CN/download");
   });
 });

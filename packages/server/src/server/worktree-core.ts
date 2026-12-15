@@ -24,7 +24,9 @@ import {
   prepareWorktreeBranchOff,
   type PreparedWorktreeBranchOff,
   resolveDefaultWorktreePath,
+  resolveGitRefUntrustedSource,
   runPluginWorktreeManagerCheckout,
+  setBranchUntrustedSource,
   slugify,
   validateBranchSlug,
   type CreatedWorktree,
@@ -118,30 +120,13 @@ async function createWorktreeAtRepositoryRoot(
     resolveRemoteBranchBaseRef,
   });
   intent = await normalizeIntentBase(repoRoot, intent);
-  let normalizedSlug: string;
-
-  switch (intent.kind) {
-    case "branch-off": {
-      normalizedSlug = requestedWorktreeSlug ?? normalizeWorktreeSlug(intent.branchName);
-      break;
-    }
-    case "checkout-branch": {
-      normalizedSlug = requestedWorktreeSlug ?? normalizeWorktreeSlug(intent.branchName);
-      break;
-    }
-    case "checkout-change-request":
-    case "checkout-github-pr": {
-      normalizedSlug =
-        requestedWorktreeSlug ?? normalizeWorktreeSlug(intent.localBranchName ?? intent.headRef);
-      break;
-    }
-  }
+  const initialSlug = requestedWorktreeSlug ?? worktreeSlugForIntent(intent);
 
   const defaultPath = await resolveDefaultWorktreePath({
     cwd: repoRoot,
     paseoHome: input.paseoHome,
     worktreesRoot: input.worktreesRoot,
-    worktreeSlug: normalizedSlug,
+    worktreeSlug: initialSlug,
   });
   const { stdout: sourceRoot } = await runGitCommand(["rev-parse", "--show-toplevel"], {
     cwd: input.cwd,
@@ -150,16 +135,19 @@ async function createWorktreeAtRepositoryRoot(
   const request = describeCreationRequest(intent, {
     repoRoot,
     sourceCheckout,
-    slug: normalizedSlug,
+    slug: initialSlug,
     path: defaultPath,
   });
   const transformed = deps.lifecycle
     ? await deps.lifecycle.before("worktree.create.before", request)
     : request;
   const originalUntrustedSource = worktreeUntrustedSource(intent);
-  normalizedSlug = validateWorktreeSlug(transformed.slug);
+  const normalizedSlug = validateWorktreeSlug(transformed.slug);
   intent = creationIntentFromRequest(transformed, intent);
-  const untrustedSource = originalUntrustedSource ?? worktreeUntrustedSource(intent);
+  const untrustedSource =
+    originalUntrustedSource ??
+    worktreeUntrustedSource(intent) ??
+    (await resolveIntentRefUntrustedSource(repoRoot, intent));
 
   const { worktree: managedWorktree, preparedBranchOff } = await tryCreateWithWorktreeManager({
     repoRoot,
@@ -182,6 +170,13 @@ async function createWorktreeAtRepositoryRoot(
     }));
   if (untrustedSource) {
     await setPaseoWorktreeUntrustedSource(createdWorktree.worktreePath, untrustedSource);
+    if (createdWorktree.branchName) {
+      await setBranchUntrustedSource({
+        cwd: repoRoot,
+        branchName: createdWorktree.branchName,
+        untrustedSource,
+      });
+    }
   }
   return {
     worktree: createdWorktree,
@@ -190,6 +185,17 @@ async function createWorktreeAtRepositoryRoot(
     repoRoot,
     created: true,
   };
+}
+
+function worktreeSlugForIntent(intent: WorktreeCreationIntent): string {
+  switch (intent.kind) {
+    case "branch-off":
+    case "checkout-branch":
+      return normalizeWorktreeSlug(intent.branchName);
+    case "checkout-change-request":
+    case "checkout-github-pr":
+      return normalizeWorktreeSlug(intent.localBranchName ?? intent.headRef);
+  }
 }
 
 function buildWorktreeCreationIntentInput(
@@ -226,6 +232,26 @@ async function normalizeIntentBase(
   return intent.kind === "branch-off"
     ? { ...intent, baseBranch: await resolveBaseRefInput(repoRoot, intent.baseBranch) }
     : intent;
+}
+
+async function resolveIntentRefUntrustedSource(
+  repoRoot: string,
+  intent: WorktreeCreationIntent,
+): Promise<UntrustedWorkspaceSource | undefined> {
+  if (intent.kind === "checkout-branch") {
+    return resolveGitRefUntrustedSource({ cwd: repoRoot, ref: intent.branchName });
+  }
+  if (intent.kind === "branch-off") {
+    const existingBranchSource = await resolveGitRefUntrustedSource({
+      cwd: repoRoot,
+      ref: `refs/heads/${intent.branchName}`,
+    });
+    return (
+      existingBranchSource ??
+      resolveGitRefUntrustedSource({ cwd: repoRoot, ref: intent.baseBranch })
+    );
+  }
+  return undefined;
 }
 
 async function tryCreateWithWorktreeManager(options: {

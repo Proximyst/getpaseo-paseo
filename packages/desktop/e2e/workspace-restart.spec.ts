@@ -214,8 +214,7 @@ test("scrolled chat does not exclude the workspace titlebar from dragging", asyn
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await page.getByRole("textbox", { name: "Message agent...", exact: true }).click();
-    // installDesktopRuntime supplies a macOS bridge, including shortcut identity.
-    await page.keyboard.press("Meta+f");
+    await page.keyboard.press("Control+f");
     const find = page.getByRole("textbox", { name: "Find in pane", exact: true });
     await expect(find).toBeFocused();
     await find.fill("Paragraph 40:");

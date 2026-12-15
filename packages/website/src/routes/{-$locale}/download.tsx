@@ -1,19 +1,13 @@
-import type { ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { changelogLink } from "~/changelog";
 import { CodeBlock } from "~/components/code-block";
+import { DownloadPill, MonitorIcon, PillGroup, PlatformRow } from "~/components/download-sections";
 import { SiteShell } from "~/components/site-shell";
+import { downloadUrls, GlobeIcon, LinuxIcon, TerminalIcon, thanksPageHref } from "~/downloads";
 import { getTranslator, routeLocale, useLocale, useLocalizePath } from "~/i18n";
+import { DESKTOP_RELEASE_REPOSITORY, DESKTOP_RELEASES_URL } from "~/latest-release";
 import { pageMeta } from "~/meta";
-import {
-  downloadUrls,
-  thanksPageHref,
-  webAppUrl,
-  LinuxIcon,
-  TerminalIcon,
-  GlobeIcon,
-} from "~/downloads";
 import { useBetaRelease, useRelease } from "~/routes/__root";
 import "~/styles.css";
 
@@ -26,7 +20,7 @@ const BETA_SEARCH: DownloadSearch = { channel: "beta" };
 
 export const Route = createFileRoute("/{-$locale}/download")({
   validateSearch: (search: Record<string, unknown>): DownloadSearch =>
-    search.channel === "beta" ? { channel: "beta" } : {},
+    search.channel === "beta" ? BETA_SEARCH : STABLE_SEARCH,
   head: ({ params }) => {
     const locale = routeLocale(params);
     const t = getTranslator(locale);
@@ -40,13 +34,15 @@ export const Route = createFileRoute("/{-$locale}/download")({
   component: Download,
 });
 
+const RELEASE_LINK_CLASS = "underline hover:text-foreground transition-colors";
 const ALL_RELEASES_COMPONENTS = {
-  github: (
+  github: <a href={DESKTOP_RELEASES_URL} className={RELEASE_LINK_CLASS} />,
+};
+const UNAVAILABLE_COMPONENTS = {
+  build: (
     <a
-      href="https://github.com/getpaseo/paseo/releases"
-      target="_blank"
-      rel="noopener noreferrer"
-      className="underline hover:text-foreground transition-colors"
+      href={`https://github.com/${DESKTOP_RELEASE_REPOSITORY}/blob/main/docs/development.md`}
+      className={RELEASE_LINK_CLASS}
     />
   ),
 };
@@ -54,18 +50,16 @@ const ALL_RELEASES_COMPONENTS = {
 function Download() {
   const { t } = useTranslation();
   const locale = useLocale();
+  const localize = useLocalizePath();
   const stable = useRelease();
   const beta = useBetaRelease();
   const { channel } = Route.useSearch();
 
-  // A ?channel=beta link outlives the beta it was shared for, so the release
-  // decides the channel, not the URL.
+  // A shared Beta link can outlive the release it originally pointed to.
   const activeBeta = channel === "beta" ? beta : null;
   const onBeta = activeBeta !== null;
   const release = activeBeta ?? stable;
-  const { version } = release;
-  const urls = downloadUrls(release);
-  const thanks = (fileUrl: string) => thanksPageHref(fileUrl, locale);
+  const urls = release ? downloadUrls(release) : null;
 
   return (
     <SiteShell width="default">
@@ -74,23 +68,24 @@ function Download() {
           <h1 className="text-3xl md:text-4xl font-semibold tracking-tight mb-2">
             {t("download.title")}
           </h1>
-          <p className="text-muted-foreground">
-            v{version}
-            <span className="mx-2 text-muted-foreground/40">·</span>
-            <Link
-              {...changelogLink(version, locale)}
-              className="underline underline-offset-4 decoration-border hover:text-foreground hover:decoration-current transition-colors"
-            >
-              {t("download.whatsNew")}
-            </Link>
-          </p>
+          {release && (
+            <p className="text-muted-foreground">
+              v{release.version}
+              <span className="mx-2 text-muted-foreground/40">·</span>
+              <Link
+                {...changelogLink(release.version, locale)}
+                className="underline underline-offset-4 decoration-border hover:text-foreground hover:decoration-current transition-colors"
+              >
+                {t("download.whatsNew")}
+              </Link>
+            </p>
+          )}
         </div>
         {beta && <ChannelSwitch onBeta={onBeta} />}
       </div>
 
       {onBeta && <BetaNotice />}
 
-      {/* Desktop */}
       <section className="rounded-xl border border-border bg-card/40 p-6 md:p-8 mb-6">
         <div className="flex items-start justify-between mb-8">
           <div>
@@ -102,37 +97,37 @@ function Download() {
 
         <div className="divide-y divide-border">
           <PlatformRow icon={LinuxIcon} label="Linux">
-            <PillGroup>
-              <DownloadPill href={thanks(urls.linuxAppImage)} label="AppImage" />
-              <DownloadPill href={thanks(urls.linuxDeb)} label="DEB" />
-              <DownloadPill href={thanks(urls.linuxRpm)} label="RPM" />
-            </PillGroup>
+            {urls ? (
+              <PillGroup>
+                <DownloadPill href={thanksPageHref(urls.linuxAppImage, locale)} label="AppImage" />
+                <DownloadPill href={thanksPageHref(urls.linuxDeb, locale)} label="DEB" />
+                <DownloadPill href={thanksPageHref(urls.linuxRpm, locale)} label="RPM" />
+              </PillGroup>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                <Trans i18nKey="download.desktopUnavailable" components={UNAVAILABLE_COMPONENTS} />
+              </p>
+            )}
           </PlatformRow>
         </div>
       </section>
 
-      {/* Web */}
-      {!onBeta && (
-        <section className="rounded-xl border border-border bg-card/40 p-6 md:p-8 mb-6">
-          <div className="flex items-start justify-between mb-8">
-            <div>
-              <h2 className="text-2xl font-semibold">{t("download.web")}</h2>
-              <p className="text-sm text-muted-foreground mt-1">{t("download.webDescription")}</p>
-            </div>
-            <GlobeIcon className="h-5 w-5 text-muted-foreground mt-1.5" />
+      <section className="rounded-xl border border-border bg-card/40 p-6 md:p-8 mb-6">
+        <div className="flex items-start justify-between mb-8">
+          <div>
+            <h2 className="text-2xl font-semibold">{t("download.web")}</h2>
+            <p className="text-sm text-muted-foreground mt-1">{t("download.webDescription")}</p>
           </div>
+          <GlobeIcon className="h-5 w-5 text-muted-foreground mt-1.5" />
+        </div>
 
-          <div className="divide-y divide-border">
-            <PlatformRow icon={GlobeIcon} label={t("download.webApp")}>
-              <PillGroup>
-                <DownloadPill href={webAppUrl} label={t("download.open")} external />
-              </PillGroup>
-            </PlatformRow>
-          </div>
-        </section>
-      )}
+        <div className="divide-y divide-border">
+          <PlatformRow icon={GlobeIcon} label={t("download.webApp")}>
+            <DownloadPill href={localize("/docs/web-ui")} label={t("download.webSetup")} />
+          </PlatformRow>
+        </div>
+      </section>
 
-      {/* Server */}
       <section className="rounded-xl border border-border bg-card/40 p-6 md:p-8">
         <div className="flex items-start justify-between mb-8">
           <div>
@@ -162,42 +157,34 @@ function Download() {
 
 function ChannelSwitch({ onBeta }: { onBeta: boolean }) {
   const { t } = useTranslation();
+  const localize = useLocalizePath();
+  const path = localize("/download");
   return (
     <div
       aria-label={t("download.releaseChannel")}
       className="inline-flex items-center gap-1 rounded-full border border-border bg-card/60 p-1"
     >
-      <ChannelOption label={t("download.stable")} active={!onBeta} search={STABLE_SEARCH} />
-      <ChannelOption label={t("download.beta")} active={onBeta} search={BETA_SEARCH} />
+      {([false, true] as const).map((isBeta) => {
+        const active = onBeta === isBeta;
+        return (
+          <Link
+            key={isBeta ? "beta" : "stable"}
+            to={path}
+            search={isBeta ? BETA_SEARCH : STABLE_SEARCH}
+            replace
+            resetScroll={false}
+            aria-current={active ? "true" : undefined}
+            className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+              active
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+            }`}
+          >
+            {isBeta ? t("download.beta") : t("download.stable")}
+          </Link>
+        );
+      })}
     </div>
-  );
-}
-
-function ChannelOption({
-  label,
-  active,
-  search,
-}: {
-  label: string;
-  active: boolean;
-  search: DownloadSearch;
-}) {
-  const localize = useLocalizePath();
-  return (
-    <Link
-      to={localize("/download")}
-      search={search}
-      replace
-      resetScroll={false}
-      aria-current={active ? "true" : undefined}
-      className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-        active
-          ? "bg-foreground text-background"
-          : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
-      }`}
-    >
-      {label}
-    </Link>
   );
 }
 
@@ -212,85 +199,5 @@ function BetaNotice() {
         <Trans i18nKey="download.betaSettings" components={BETA_SETTINGS_COMPONENTS} />
       </p>
     </div>
-  );
-}
-
-function PlatformRow({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: (props: React.SVGProps<SVGSVGElement>) => ReactNode;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-3">
-        <Icon className="h-5 w-5 text-foreground" />
-        <span className="font-medium">{label}</span>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function PillGroup({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2">{children}</div>;
-}
-
-function DownloadPill({
-  href,
-  label,
-  external,
-}: {
-  href: string;
-  label: string;
-  external?: boolean;
-}) {
-  return (
-    <a
-      href={href}
-      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      className="inline-flex items-center justify-center rounded-full bg-foreground px-4 py-1.5 text-sm font-medium text-background hover:bg-foreground/85 transition-colors"
-    >
-      {label}
-      {external && (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="ml-1.5 h-3 w-3"
-          aria-hidden="true"
-        >
-          <path d="M7 17L17 7" />
-          <path d="M7 7h10v10" />
-        </svg>
-      )}
-    </a>
-  );
-}
-
-function MonitorIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <rect width="20" height="14" x="2" y="3" rx="2" />
-      <line x1="8" x2="16" y1="21" y2="21" />
-      <line x1="12" x2="12" y1="17" y2="21" />
-    </svg>
   );
 }
