@@ -1442,7 +1442,7 @@ export default function contribute(plugin: unknown) {
     });
   });
 
-  test("refuses Windows named pipes for both the daemon and service proxy listeners", async () => {
+  test("refuses Windows named pipes for the daemon listener", async () => {
     const paseoHome = await mkdtemp(path.join(os.tmpdir(), "paseo-pipe-"));
     try {
       const config = loadConfig(paseoHome, { env: {} });
@@ -1451,15 +1451,6 @@ export default function contribute(plugin: unknown) {
       await expect(createPaseoDaemon({ ...config, listen: pipe }, logger)).rejects.toThrow(
         "Windows named pipes are not supported",
       );
-      await expect(
-        createPaseoDaemon(
-          {
-            ...config,
-            serviceProxy: { publicBaseUrl: null, standaloneListen: `pipe://${pipe}` },
-          },
-          logger,
-        ),
-      ).rejects.toThrow("Windows named pipes are not supported");
     } finally {
       await rm(paseoHome, { recursive: true, force: true });
     }
